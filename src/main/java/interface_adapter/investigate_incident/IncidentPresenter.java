@@ -154,7 +154,8 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
             String results = missing + " referenced check result" + (missing == 1 ? "" : "s");
             lines.add(details.getEvidenceUnavailableReason()
                     .map(reason -> "Unavailable: monitoring history could not be read, so " + results
-                            + (missing == 1 ? " is" : " are") + " not shown. " + reason)
+                            + (missing == 1 ? " is" : " are") + " not shown. " + sentence(reason)
+                            + " Click Refresh to retry.")
                     .orElse("Unavailable: " + results + (missing == 1 ? " is" : " are")
                             + " no longer in monitoring history, so " + (missing == 1 ? "it is" : "they are")
                             + " not shown."));
@@ -192,7 +193,8 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
                                              Optional<String> unavailableReason) {
         if (unavailableReason.isPresent()) {
             return "Recovery recommendations are unavailable because monitoring history could not be read: "
-                    + unavailableReason.get() + " Follow the manual next steps above, or reopen the incident later.";
+                    + sentence(unavailableReason.get())
+                    + " Follow the manual next steps above, or click Refresh to retry.";
         }
         return actions.isEmpty()
                 ? "No recovery action is supported for this incident. Follow the manual next steps above."
@@ -226,6 +228,13 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
             default:
                 return "could not be checked";
         }
+    }
+
+    /** Ends a storage error message with a full stop so the retry hint reads as its own sentence. */
+    private static String sentence(String text) {
+        String trimmed = text.strip();
+        return trimmed.isEmpty() || trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?")
+                ? trimmed : trimmed + ".";
     }
 
     /** Configured name, or a short ID for a service that is no longer configured. */

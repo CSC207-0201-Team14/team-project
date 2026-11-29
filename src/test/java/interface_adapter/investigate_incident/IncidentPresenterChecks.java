@@ -150,12 +150,12 @@ public final class IncidentPresenterChecks {
         runUi();
         IncidentDetailsState state = viewModel.getDetails().orElseThrow();
         check(state.getEvidence().contains("Unavailable: monitoring history could not be read, so 1 referenced "
-                        + "check result is not shown. Observation history is locked"),
-                "Evidence explains that history could not be read, not that it expired");
-        check(state.getRecoveryChoices().isEmpty() && state.getRecommendationNote().startsWith(
+                        + "check result is not shown. Observation history is locked. Click Refresh to retry."),
+                "Evidence explains that history could not be read, not that it expired, and how to retry");
+        check(state.getRecoveryChoices().isEmpty() && state.getRecommendationNote().equals(
                         "Recovery recommendations are unavailable because monitoring history could not be read: "
-                                + "Disk unreadable."),
-                "The recommendation note does not claim that no recovery action is supported");
+                                + "Disk unreadable. Follow the manual next steps above, or click Refresh to retry."),
+                "The recommendation note does not claim that no recovery action is supported, and points to Refresh");
         check(state.getNextSteps().equals("• Inspect the API logs."), "Manual next steps are still shown");
     }
 
