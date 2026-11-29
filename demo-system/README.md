@@ -32,6 +32,10 @@ Wait until all three containers show `healthy`. The demo network uses `10.231.54
 when Docker's automatic address pools are full. If this subnet overlaps an existing network, set
 `SENTINEL_DEMO_SUBNET` to an available private subnet before starting Compose.
 
+The health checks and the orders → inventory call bypass any HTTP proxy that Docker passes into the
+containers, so the demo also works on hosts with proxy settings. If you built the image before this change,
+run `docker compose build` again.
+
 ## 2. Load the shared Sentinel configuration
 
 [`sentinel/systems/`](sentinel/systems) holds the **Store demo** system with fixed IDs, so everyone gets the
