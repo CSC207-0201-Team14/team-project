@@ -60,6 +60,36 @@ public final class DiagnosticSnapshot {
     }
 
     /**
+     * The first failed check of the service's current failure: the earliest failure in the evidence window after
+     * its latest passing check. Monitoring errors neither start nor end the failure. Empty unless the service is
+     * currently failing ({@link #currentFailure}).
+     */
+    public Optional<HealthCheckResult> failureOnset(UUID serviceId) {
+        if (currentFailure(serviceId).isEmpty()) {
+            return Optional.empty();
+        }
+        List<HealthCheckResult> inWindow = new ArrayList<>();
+        for (HealthCheckResult result : observations) {
+            if (result.getServiceId().equals(serviceId) && !result.getTimestamp().isAfter(assessedAt)
+                    && !result.getTimestamp().isBefore(earliestEvidence)) {
+                inWindow.add(result);
+            }
+        }
+        inWindow.sort(Comparator.comparing(HealthCheckResult::getTimestamp).thenComparing(HealthCheckResult::getId));
+        Instant lastPass = null;
+        for (HealthCheckResult result : inWindow) {
+            if (result.getOutcome() == HealthCheckResult.Outcome.PASS) {
+                lastPass = result.getTimestamp();
+            }
+        }
+        Instant after = lastPass;
+        return inWindow.stream()
+                .filter(result -> result.getOutcome() == HealthCheckResult.Outcome.FAIL
+                        && (after == null || result.getTimestamp().isAfter(after)))
+                .findFirst();
+    }
+
+    /**
      * Only a passing check interrupts evidence of continuous failure. A monitoring error is unknown health,
      * so it neither confirms nor ends the failure; the latest result must still be a failure.
      */
