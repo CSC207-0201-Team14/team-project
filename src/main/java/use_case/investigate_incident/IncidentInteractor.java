@@ -127,15 +127,29 @@ public final class IncidentInteractor implements IncidentInputBoundary {
             });
             Set<UUID> missing = new HashSet<>(required);
             missing.removeAll(evidence.keySet());
+            // Monitoring history is read twice below. If it is unreadable, the incident itself is still known,
+            // so the details are presented with those parts marked unavailable instead of failing outright.
+            Optional<String> evidenceUnavailable = Optional.empty();
             if (!missing.isEmpty()) {
-                evidence.putAll(observations.findByIds(relatedServices(incident), Set.copyOf(missing)));
+                try {
+                    evidence.putAll(observations.findByIds(relatedServices(incident), Set.copyOf(missing)));
+                } catch (IncidentDataException exception) {
+                    evidenceUnavailable = Optional.of(exception.getMessage());
+                }
             }
             missing.removeAll(evidence.keySet());
             Optional<ConfigurationSnapshot> configuration = configurations.findBySystemId(incident.getSystemId());
-            List<RecoveryAction> recommended = configuration
-                    .map(snapshot -> recommendations.recommend(opened, snapshot))
-                    .orElse(List.of());
-            details = new IncidentDetails(opened, evidence, missing, recommended, serviceNames(configuration));
+            List<RecoveryAction> recommended = List.of();
+            Optional<String> recommendationsUnavailable = Optional.empty();
+            if (configuration.isPresent()) {
+                try {
+                    recommended = recommendations.recommend(opened, configuration.get());
+                } catch (IncidentDataException exception) {
+                    recommendationsUnavailable = Optional.of(exception.getMessage());
+                }
+            }
+            details = new IncidentDetails(opened, evidence, missing, recommended, serviceNames(configuration),
+                    evidenceUnavailable, recommendationsUnavailable);
         } catch (IncidentDataException exception) {
             output.presentError(exception.getMessage());
             return;
