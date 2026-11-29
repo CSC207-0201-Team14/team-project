@@ -233,12 +233,12 @@ Requires JDK 11 or later and Maven. Run every command from the project root.
 mvn compile exec:java "-Dexec.mainClass=app.Sentinel"
 ```
 
-The window has **Configure**, **Monitor**, and **Incidents** tabs. Monitor supports single and periodic
+The window has **Configure**, **Monitor**, and **Incidents & Recovery** tabs. Monitor supports single and periodic
 HTTP and Docker checks for selected saved services. Docker checks require a running Docker Desktop or
 Engine. HTTP checks can run independently. See the
 [UC2 architecture document](docs/uc2-service-health-monitoring.md) for outcomes, persistence, and setup.
 
-Open **Incidents**, select a monitored system and an unresolved incident, then choose a recovery
+Open **Incidents & Recovery**, select a monitored system and an unresolved incident, then choose a recovery
 recommendation and click **Preview**. Review the container and proposed operation before confirming.
 If Docker or configuration reports a changed target or operation, Sentinel offers an updated preview for
 confirmation. Recommendations refresh with incident details and omit services whose recent checks meet

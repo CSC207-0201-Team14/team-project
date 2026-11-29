@@ -15,7 +15,6 @@ import javax.swing.JTextArea;
 import java.awt.FlowLayout;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 /** Swing controls for the selected incident's recovery actions. */
 final class RecoveryPanel extends JPanel {
@@ -33,13 +32,16 @@ final class RecoveryPanel extends JPanel {
     private UUID incidentId;
     private long selection;
     private RecoveryPreview preview;
+    private long requestedSelection;
+    private boolean refreshAfterRequest;
     private boolean unresolved;
     private boolean busy;
     private boolean updatingChoices;
 
-    RecoveryPanel(RecoveryController controller, Runnable refreshDetails) {
+    RecoveryPanel(RecoveryController controller, RecoveryViewModel model, Runnable refreshDetails) {
         this.controller = controller;
         this.refreshDetails = refreshDetails;
+        model.addListener(event -> showResult(model));
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         recommendations.getAccessibleContext().setAccessibleName("Recommended recovery action");
         add(recommendations);
@@ -65,13 +67,13 @@ final class RecoveryPanel extends JPanel {
         });
         previewButton.addActionListener(event -> {
             RecoveryChoice choice = (RecoveryChoice) recommendations.getSelectedItem();
-            start(show -> controller.preview(incidentId, choice.id(), show), false);
+            start(() -> controller.preview(incidentId, choice.id()), false);
         });
         confirmButton.addActionListener(event -> confirm());
         manualButton.addActionListener(event -> start(
-                show -> controller.beginManualVerification(incidentId, show), true));
-        verifyButton.addActionListener(event -> start(show -> controller.verify(incidentId, show), true));
-        historyButton.addActionListener(event -> start(show -> controller.history(incidentId, show), false));
+                () -> controller.beginManualVerification(incidentId), true));
+        verifyButton.addActionListener(event -> start(() -> controller.verify(incidentId), true));
+        historyButton.addActionListener(event -> start(() -> controller.history(incidentId), false));
     }
 
     void select(UUID id) {
@@ -101,11 +103,16 @@ final class RecoveryPanel extends JPanel {
                     .ifPresent(recommendations::setSelectedItem);
         }
         updatingChoices = false;
-        RecoveryChoice current = (RecoveryChoice) recommendations.getSelectedItem();
-        if (preview != null && (current == null || !current.id().equals(preview.getAction().getId()))) {
+        if (preview != null && !matchesCurrentChoice(preview)) {
             preview = null;
+            result.setText("");
         }
         updateButtons();
+    }
+
+    private boolean matchesCurrentChoice(RecoveryPreview candidate) {
+        RecoveryChoice current = (RecoveryChoice) recommendations.getSelectedItem();
+        return unresolved && current != null && current.id().equals(candidate.getAction().getId());
     }
 
     private void confirm() {
@@ -119,27 +126,36 @@ final class RecoveryPanel extends JPanel {
                 approved.getDecision().getOperation().orElseThrow() + " " + target + "?",
                 "Confirm Docker recovery", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
         if (choice == JOptionPane.OK_OPTION && currentSelection == selection && preview == approved && unresolved) {
-            start(show -> controller.confirm(approved, show), true);
+            start(() -> controller.confirm(approved), true);
         }
     }
 
-    private void start(Consumer<Consumer<RecoveryViewModel>> operation, boolean refresh) {
-        long requestedSelection = selection;
+    private void start(Runnable operation, boolean refresh) {
+        requestedSelection = selection;
+        refreshAfterRequest = refresh;
         preview = null;
         busy = true;
         result.setText("Working...");
         updateButtons();
-        operation.accept(state -> {
-            busy = false;
-            if (selection == requestedSelection) {
-                preview = state.preview();
+        operation.run();
+    }
+
+    private void showResult(RecoveryViewModel state) {
+        busy = false;
+        if (selection == requestedSelection) {
+            RecoveryPreview candidate = state.preview();
+            if (candidate == null || matchesCurrentChoice(candidate)) {
+                preview = candidate;
                 result.setText(state.text());
-                if (refresh) {
-                    refreshDetails.run();
-                }
+            } else {
+                preview = null;
+                result.setText("");
             }
-            updateButtons();
-        });
+            if (refreshAfterRequest) {
+                refreshDetails.run();
+            }
+        }
+        updateButtons();
     }
 
     private void updateButtons() {

@@ -21,7 +21,7 @@ public final class SentinelWindow extends JFrame {
         JTabbedPane tabs = new JTabbedPane();
         tabs.addTab("Configure", null, configure, "Use Case 1: configure a monitored system");
         tabs.addTab("Monitor", null, monitor, "Use Case 2: monitor service health");
-        tabs.addTab("Incidents", null, incidents, "Investigate incidents and recover services");
+        tabs.addTab("Incidents & Recovery", null, incidents, "Investigate incidents and recover services");
         setContentPane(tabs);
 
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);

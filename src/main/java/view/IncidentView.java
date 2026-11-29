@@ -4,6 +4,7 @@ import interface_adapter.investigate_incident.IncidentDetailsState;
 import interface_adapter.investigate_incident.IncidentListItem;
 import interface_adapter.investigate_incident.IncidentViewModel;
 import interface_adapter.investigate_incident.InvestigateIncidentController;
+import interface_adapter.recover_service.RecoveryViewModel;
 import interface_adapter.recover_service.RecoveryController;
 
 import javax.swing.BorderFactory;
@@ -71,7 +72,7 @@ public final class IncidentView extends JPanel {
     private InvestigateIncidentController controller;
     private boolean updating;
 
-    public IncidentView(IncidentViewModel viewModel, RecoveryController recoveryController) {
+    public IncidentView(IncidentViewModel viewModel, RecoveryController recoveryController, RecoveryViewModel recoveryModel) {
         super(new BorderLayout(8, 10));
         this.viewModel = Objects.requireNonNull(viewModel, "viewModel");
         setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
@@ -105,7 +106,7 @@ public final class IncidentView extends JPanel {
         details.add(titled("Evidence", evidenceText));
         details.add(titled("Potential impact", impactText));
         details.add(titled("Next steps", nextStepsText));
-        recovery = new RecoveryPanel(recoveryController, this::refreshSelectedIncident);
+        recovery = new RecoveryPanel(recoveryController, recoveryModel, this::refreshSelectedIncident);
         details.add(titled("Recovery", recovery));
         details.add(titled("History", historyText));
         detailsScroll.getVerticalScrollBar().setUnitIncrement(16);

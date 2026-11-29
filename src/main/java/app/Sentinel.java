@@ -23,6 +23,7 @@ import interface_adapter.monitor_service_health.MonitoringController;
 import interface_adapter.monitor_service_health.MonitoringPresenter;
 import interface_adapter.monitor_service_health.MonitoringViewModel;
 import interface_adapter.recover_service.RecoveryController;
+import interface_adapter.recover_service.RecoveryViewModel;
 import interface_adapter.recover_service.RecoveryPresenter;
 import entity.MonitoredSystem;
 import entity.Service;
@@ -113,13 +114,14 @@ public final class Sentinel implements AutoCloseable {
         ConfigurationView configurationView = new ConfigurationView();
 
         IncidentViewModel incidentViewModel = new IncidentViewModel();
-        RecoveryPresenter recoveryPresenter = new RecoveryPresenter(SwingUtilities::invokeLater);
+        RecoveryViewModel recoveryModel = new RecoveryViewModel();
+        RecoveryPresenter recoveryPresenter = new RecoveryPresenter(recoveryModel);
         DockerRecoveryGateway dockerRecovery = new DockerRecoveryGateway(dockerInspector, Duration.ofSeconds(10));
         RecoveryInteractor recovery = new RecoveryInteractor(incidents, configurationReader, recommendations,
                 dockerRecovery, dockerRecovery, recoveryRecords, observations, new ContainerRecoveryPolicy(),
                 recoveryVerifier, clock, UUID::randomUUID, recoveryPresenter, incidentWorker, dockerWorker);
-        recoveryController = new RecoveryController(recovery, recoveryPresenter);
-        IncidentView incidentView = new IncidentView(incidentViewModel, recoveryController);
+        recoveryController = new RecoveryController(recovery, recoveryModel, SwingUtilities::invokeLater);
+        IncidentView incidentView = new IncidentView(incidentViewModel, recoveryController, recoveryModel);
         MonitoringViewModel monitoringViewModel = new MonitoringViewModel();
         MonitoringPresenter monitoringPresenter = new MonitoringPresenter(monitoringViewModel);
         MonitoringApplication runtime = wireMonitoring(monitoringPresenter, new IncidentPresenter(incidentViewModel));

@@ -7,40 +7,42 @@ import use_case.recover_service.RecoveryRequest;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.function.Consumer;
+import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
 /** EDT entry point. Keeps each presenter response associated with the request that produced it. */
 public final class RecoveryController {
     private final RecoveryInputBoundary recovery;
-    private final RecoveryPresenter presenter;
+    private final RecoveryViewModel model;
+    private final Executor uiThread;
     private CompletionStage<Void> active = CompletableFuture.completedFuture(null);
     private boolean accepting = true;
     private boolean busy;
 
-    public RecoveryController(RecoveryInputBoundary recovery, RecoveryPresenter presenter) {
+    public RecoveryController(RecoveryInputBoundary recovery, RecoveryViewModel model, Executor uiThread) {
         this.recovery = recovery;
-        this.presenter = presenter;
+        this.model = model;
+        this.uiThread = uiThread;
     }
 
-    public void preview(UUID incidentId, UUID actionId, Consumer<RecoveryViewModel> show) {
-        submit(() -> recovery.previewRecovery(incidentId, actionId), show);
+    public void preview(UUID incidentId, UUID actionId) {
+        submit(() -> recovery.previewRecovery(incidentId, actionId));
     }
 
-    public void confirm(RecoveryPreview preview, Consumer<RecoveryViewModel> show) {
-        submit(() -> recovery.executeRecovery(new RecoveryRequest(preview)), show);
+    public void confirm(RecoveryPreview preview) {
+        submit(() -> recovery.executeRecovery(new RecoveryRequest(preview)));
     }
 
-    public void beginManualVerification(UUID incidentId, Consumer<RecoveryViewModel> show) {
-        submit(() -> recovery.beginManualVerification(incidentId), show);
+    public void beginManualVerification(UUID incidentId) {
+        submit(() -> recovery.beginManualVerification(incidentId));
     }
 
-    public void verify(UUID incidentId, Consumer<RecoveryViewModel> show) {
-        submit(() -> recovery.verifyResolution(incidentId), show);
+    public void verify(UUID incidentId) {
+        submit(() -> recovery.verifyResolution(incidentId));
     }
 
-    public void history(UUID incidentId, Consumer<RecoveryViewModel> show) {
-        submit(() -> recovery.loadHistory(incidentId), show);
+    public void history(UUID incidentId) {
+        submit(() -> recovery.loadHistory(incidentId));
     }
 
     /** Stops UI submissions and returns the work whose recording must finish before shutdown. */
@@ -49,22 +51,24 @@ public final class RecoveryController {
         return active;
     }
 
-    private void submit(Supplier<CompletionStage<Void>> task, Consumer<RecoveryViewModel> show) {
+    private void submit(Supplier<CompletionStage<Void>> task) {
         if (!accepting || busy) {
             return;
         }
         busy = true;
-        presenter.beginRequest();
         try {
             active = task.get();
         } catch (RuntimeException failure) {
             active = CompletableFuture.failedFuture(failure);
         }
-        presenter.publish(active, result -> {
+        active.whenCompleteAsync((ignored, failure) -> {
             busy = false;
             if (accepting) {
-                show.accept(result);
+                if (failure != null) {
+                    model.append("Could not complete the recovery request. " + failure.getMessage());
+                }
+                model.publish();
             }
-        });
+        }, uiThread);
     }
 }

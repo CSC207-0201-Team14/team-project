@@ -45,7 +45,7 @@ public final class RecoveryVerifier {
             Service service = services.get(serviceId);
             ServiceVerification verification;
             if (service == null) {
-                verification = new ServiceVerification(serviceId, ServiceHealth.unobserved(serviceId), 0, 0,
+                verification = new ServiceVerification(serviceId, "Unconfigured service (" + serviceId + ")", ServiceHealth.unobserved(serviceId), 0, 0,
                         "The service is no longer configured, so its recovery cannot be verified.");
                 monitoringError = true;
             } else {
@@ -117,7 +117,7 @@ public final class RecoveryVerifier {
                                                        String since) {
         int required = service.getMonitoringPolicy().getRecoveryThreshold();
         if (fresh.isEmpty()) {
-            return new ServiceVerification(service.getId(), ServiceHealth.unobserved(service.getId()), 0, required,
+            return new ServiceVerification(service.getId(), service.getName(), ServiceHealth.unobserved(service.getId()), 0, required,
                     "No checks have been recorded " + since + ".");
         }
         int passes = 0;
@@ -133,20 +133,20 @@ public final class RecoveryVerifier {
         HealthCheckResult latest = fresh.get(fresh.size() - 1);
         switch (latest.getOutcome()) {
             case MONITORING_ERROR:
-                return new ServiceVerification(service.getId(), ServiceHealth.evaluated(HealthStatus.UNKNOWN, latest),
+                return new ServiceVerification(service.getId(), service.getName(), ServiceHealth.evaluated(HealthStatus.UNKNOWN, latest),
                         0, required, "The latest check could not be completed: " + latest.getMessage());
             case FAIL:
-                return new ServiceVerification(service.getId(),
+                return new ServiceVerification(service.getId(), service.getName(),
                         ServiceHealth.evaluated(HealthStatus.UNHEALTHY, latest), 0, required,
                         "The service is still failing: " + latest.getMessage());
             default:
                 if (passes >= required) {
-                    return new ServiceVerification(service.getId(),
+                    return new ServiceVerification(service.getId(), service.getName(),
                             ServiceHealth.evaluated(HealthStatus.HEALTHY, latest), passes, required,
                             "The service passed " + passes + " consecutive checks " + since + ".");
                 }
                 HealthStatus status = failedInWindow ? HealthStatus.UNHEALTHY : HealthStatus.UNKNOWN;
-                return new ServiceVerification(service.getId(), ServiceHealth.evaluated(status, latest), passes,
+                return new ServiceVerification(service.getId(), service.getName(), ServiceHealth.evaluated(status, latest), passes,
                         required, "Waiting for " + (required - passes) + " more consecutive passing checks.");
         }
     }

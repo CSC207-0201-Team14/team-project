@@ -71,7 +71,7 @@ public final class ContainerRecoveryPolicyChecks {
                 "A monitoring error restarts without claiming the service is failing");
 
         RecoveryDecision unobserved = POLICY.select(running(),
-                new ServiceVerification(SERVICE, ServiceHealth.unobserved(SERVICE), 0, 3, "none"));
+                new ServiceVerification(SERVICE, "DB", ServiceHealth.unobserved(SERVICE), 0, 3, "none"));
         check(unobserved.getOperation().equals(Optional.of(RecoveryOperation.RESTART))
                 && unobserved.getExplanation().contains("health is unknown")
                 && !unobserved.getExplanation().contains("is failing"),
@@ -111,7 +111,7 @@ public final class ContainerRecoveryPolicyChecks {
     private static ServiceVerification health(HealthStatus status, HealthCheckResult.Outcome latest, int passes) {
         HealthCheckResult result = new HealthCheckResult(UUID.randomUUID(), SERVICE,
                 Instant.parse("2026-01-01T00:00:00Z"), latest, OptionalLong.empty(), latest.name());
-        return new ServiceVerification(SERVICE, ServiceHealth.evaluated(status, result), passes, 3, "fixture");
+        return new ServiceVerification(SERVICE, "DB", ServiceHealth.evaluated(status, result), passes, 3, "fixture");
     }
 
     private static void check(boolean condition, String message) {

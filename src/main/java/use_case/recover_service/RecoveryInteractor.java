@@ -187,9 +187,11 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
 
     private CompletableFuture<Void> submit(Supplier<CompletableFuture<Void>> work) {
         return CompletableFuture.supplyAsync(work, incidentWorker).thenCompose(Function.identity())
-                .exceptionallyAsync(error -> {
-                    Throwable failure = cause(error);
-                    output.presentError(failure.getMessage() == null ? "Recovery could not complete." : failure.getMessage());
+                .handleAsync((ignored, error) -> {
+                    if (error != null) {
+                        String message = cause(error).getMessage();
+                        output.presentError(message == null ? "Recovery could not complete." : message);
+                    }
                     return null;
                 }, incidentWorker);
     }

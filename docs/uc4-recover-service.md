@@ -6,7 +6,7 @@ scenario and extensions) is in the [README](../README.md#use-case-4) and is not 
 ## Scope
 
 UC4 lets a developer act on a recovery recommendation for an unresolved incident from the **Recovery** panel
-in the **Incidents** tab.
+in the **Incidents & Recovery** tab.
 
 1. **Preview** the recommended target container, its live state, the target service's recent health, and the
    operation Sentinel would run.
@@ -138,7 +138,8 @@ classDiagram
     RecoveryInteractor --> RecoveryVerifier
     RecoveryPanel --> RecoveryController
     RecoveryController --> RecoveryInputBoundary
-    RecoveryController --> RecoveryPresenter
+    RecoveryController --> RecoveryViewModel
+    RecoveryPanel --> RecoveryViewModel : observes
     RecoveryPresenter ..|> RecoveryOutputBoundary
     RecoveryPresenter --> RecoveryViewModel
     DockerRecoveryGateway ..|> ContainerStateReader
@@ -481,8 +482,9 @@ executor, so UC3 can continue processing failures while Docker is busy. Verifica
 incident in one shared-worker task. The application drains accepted monitoring and recovery work before closing
 the shared worker.
 
-The controller tracks the active request. The presenter formats its result into immutable `RecoveryViewModel`
-and delivers it on the Swing EDT. The panel drops responses for selections that changed while work was in flight.
+The controller accepts one request at a time so messages from different requests cannot mix. The presenter
+formats each output into the shared view model. When the request completes, the model publishes one change
+on the EDT so the panel can display the full response. The panel drops results for an obsolete selection.
 
 ### Recovery record persistence
 

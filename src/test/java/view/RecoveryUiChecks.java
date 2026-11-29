@@ -5,6 +5,7 @@ import entity.ServiceHealth;
 import interface_adapter.investigate_incident.IncidentDetailsState;
 import interface_adapter.investigate_incident.IncidentDetailsState.RecoveryChoice;
 import interface_adapter.recover_service.RecoveryController;
+import interface_adapter.recover_service.RecoveryViewModel;
 import interface_adapter.recover_service.RecoveryPresenter;
 import use_case.recover_service.ContainerState;
 import use_case.recover_service.RecoveryDecision;
@@ -13,11 +14,13 @@ import use_case.recover_service.RecoveryPreview;
 import use_case.recover_service.ServiceVerification;
 import use_case.recover_service.RecoveryInputBoundary;
 import use_case.recover_service.RecoveryRequest;
+import use_case.recover_service.VerificationResult;
 
 import javax.swing.JButton;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -27,15 +30,16 @@ import java.util.concurrent.atomic.AtomicReference;
 
 public final class RecoveryUiChecks {
     public static void main(String[] args) throws Exception {
-        RecoveryPresenter presenter = new RecoveryPresenter(SwingUtilities::invokeLater);
+        RecoveryViewModel recoveryModel = new RecoveryViewModel();
+        RecoveryPresenter presenter = new RecoveryPresenter(recoveryModel);
         PendingRecovery pending = new PendingRecovery();
-        RecoveryController controller = new RecoveryController(pending, presenter);
+        RecoveryController controller = new RecoveryController(pending, recoveryModel, SwingUtilities::invokeLater);
         AtomicReference<RecoveryPanel> panel = new AtomicReference<>();
         AtomicBoolean deliveredOnEdt = new AtomicBoolean();
         UUID incidentId = UUID.randomUUID();
         UUID actionId = UUID.randomUUID();
         SwingUtilities.invokeAndWait(() -> {
-            RecoveryPanel recovery = new RecoveryPanel(controller, () -> { });
+            RecoveryPanel recovery = new RecoveryPanel(controller, recoveryModel, () -> { });
             panel.set(recovery);
             recovery.showDetails(details(incidentId, List.of(new RecoveryChoice(actionId, "Recover DB"))));
             button(recovery, "Preview").doClick();
@@ -45,11 +49,12 @@ public final class RecoveryUiChecks {
         });
 
         UUID serviceId = UUID.randomUUID();
-        presenter.presentPreview(new RecoveryPreview(new RecoveryAction(actionId, incidentId, serviceId,
+        RecoveryPreview preview = new RecoveryPreview(new RecoveryAction(actionId, incidentId, serviceId,
                 RecoveryAction.ActionType.RECOVER_DOCKER_CONTAINER, "Recover DB"), "DB", "db",
                 new ContainerState(ContainerState.Status.EXITED, false, "canonical-id"),
-                new ServiceVerification(serviceId, ServiceHealth.unobserved(serviceId), 0, 2, "Awaiting checks"),
-                RecoveryDecision.perform(RecoveryOperation.START, "Container has stopped"), List.of()));
+                new ServiceVerification(serviceId, "DB", ServiceHealth.unobserved(serviceId), 0, 2, "Awaiting checks"),
+                RecoveryDecision.perform(RecoveryOperation.START, "Container has stopped"), List.of());
+        presenter.presentPreview(preview);
         pending.work.complete(null);
         SwingUtilities.invokeAndWait(() -> {
             RecoveryPanel recovery = panel.get();
@@ -59,17 +64,36 @@ public final class RecoveryUiChecks {
                     "Manual verification stays available without a Docker recommendation");
 
             pending.work = new CompletableFuture<>();
-            controller.history(incidentId, state -> deliveredOnEdt.set(SwingUtilities.isEventDispatchThread()));
+            recovery.showDetails(details(incidentId, List.of(new RecoveryChoice(actionId, "Recover DB"))));
+            button(recovery, "Preview").doClick();
+            recovery.showDetails(details(incidentId, List.of(new RecoveryChoice(UUID.randomUUID(), "Recover API"))));
         });
-        presenter.presentError("History unavailable");
+        presenter.presentPreview(preview);
         pending.work.complete(null);
-        SwingUtilities.invokeAndWait(() -> require(deliveredOnEdt.get(), "The presenter publishes on the EDT"));
+        SwingUtilities.invokeAndWait(() -> {
+            require(!button(panel.get(), "Confirm operation").isEnabled(),
+                    "A late preview cannot authorize a replaced recommendation on the same incident");
+            pending.work = new CompletableFuture<>();
+            recoveryModel.addListener(event -> deliveredOnEdt.set(SwingUtilities.isEventDispatchThread()));
+            controller.history(incidentId);
+        });
+        presenter.presentVerification(new VerificationResult(incidentId,
+                Instant.EPOCH, VerificationResult.Status.PENDING,
+                List.of(new ServiceVerification(serviceId, "Database", ServiceHealth.unobserved(serviceId),
+                        0, 2, "Awaiting checks"))));
+        pending.work.complete(null);
+        SwingUtilities.invokeAndWait(() -> {
+            require(deliveredOnEdt.get(), "The view model publishes on the EDT");
+            require(recoveryModel.text().contains("Service Database") && recoveryModel.preview() == null,
+                    "Verification names the service and clears the previous preview");
+        });
 
         AtomicReference<CompletionStage<Void>> drained = new AtomicReference<>();
         AtomicBoolean deliveredAfterClose = new AtomicBoolean();
         SwingUtilities.invokeAndWait(() -> {
             pending.work = new CompletableFuture<>();
-            controller.history(incidentId, state -> deliveredAfterClose.set(true));
+            recoveryModel.addListener(event -> deliveredAfterClose.set(true));
+            controller.history(incidentId);
             drained.set(controller.stopAccepting());
             require(!drained.get().toCompletableFuture().isDone(), "Shutdown waits for accepted work");
         });
