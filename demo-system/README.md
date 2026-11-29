@@ -95,12 +95,10 @@ with all four use cases merged (UC4's outer layers arrived in #15), using a fres
 | Fault | UC1 | UC2 | UC3 incident and cause | UC4 operation | Resolved |
 |---|---|---|---|---|---|
 | `POST /fail` | Loaded | 3 services monitored | Inventory + Orders; Inventory suspected | `RESTART` succeeded | Yes, about 10 s later |
-| `docker stop` | Loaded | 3 services monitored | Inventory + Orders; Inventory suspected | `START` (see below) | Yes, with the fix below |
+| `docker stop` | Loaded | 3 services monitored | Inventory + Orders; Inventory suspected | `START` succeeded with the fix below | Yes |
 | `docker pause` | Loaded | 3 services monitored | Inventory + Orders; Inventory suspected | `UNPAUSE` succeeded | Yes |
 
-**Known issue: `START` recovery.** In `main`, `DockerRecoveryGateway` (added in #15) sends every operation with
-a streamed empty request body.
-Docker rejects `start` when any body is present (`HTTP 400: starting container with non-empty request body was
-deprecated since API v1.22 and removed in v1.24`), so `START` fails and the incident stays unresolved.
-`restart` and `unpause` accept the body. Sending `start` without a body returns `204`, and with that change the
-stopped-container scenario passed end to end.
+**START recovery fix.** The original walkthrough reproduced HTTP 400 because Docker rejected the streamed
+request body. The stopped-container scenario passed end to end after sending the request without a body.
+Sentinel now sends `START` that way and accepts HTTP 204 for a successful start or HTTP 304 if the
+container is already running.

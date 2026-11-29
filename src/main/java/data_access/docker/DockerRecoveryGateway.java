@@ -19,6 +19,8 @@ import static use_case.recover_service.ContainerAccessException.Kind.UNAVAILABLE
 
 /** Adapts PR #13's Engine client to the recovery ports. */
 public final class DockerRecoveryGateway implements ContainerStateReader, ContainerOperator {
+    private static final String START = "start";
+
     private final DockerInspector inspector;
     private final DockerEngineInspector.TransportFactory transports;
     private final Duration timeout;
@@ -52,7 +54,7 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
 
     @Override
     public void start(String containerId) {
-        operate(containerId, "start");
+        operate(containerId, START);
     }
 
     @Override
@@ -66,17 +68,20 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
     }
 
     private void operate(String containerId, String operation) {
-        DockerHttpClient.Request request = DockerHttpClient.Request.builder()
+        DockerHttpClient.Request.Builder request = DockerHttpClient.Request.builder()
                 .method(DockerHttpClient.Request.Method.POST)
-                .path(containerPath(containerId, operation))
-                // A streamed entity prevents Apache HttpClient from replaying the POST on retryable responses.
-                .body(InputStream.nullInputStream())
-                .build();
+                .path(containerPath(containerId, operation));
+        boolean starting = START.equals(operation);
+        if (!starting) {
+            // A streamed entity prevents Apache HttpClient from replaying RESTART or UNPAUSE.
+            request.body(InputStream.nullInputStream());
+        }
+        // Docker rejects a streamed START. A repeated START on a running container returns 304.
         try (DockerHttpClient client = transports.open(timeout);
-             DockerHttpClient.Response response = client.execute(request)) {
+             DockerHttpClient.Response response = client.execute(request.build())) {
             int status = response.getStatusCode();
             requirePermission(status);
-            if (status == 204 || status == 304 && operation.equals("start")) {
+            if (status == 204 || (starting && status == 304)) {
                 return;
             }
             String detail = status == 404 ? "Container was not found" : "Docker Engine rejected " + operation;

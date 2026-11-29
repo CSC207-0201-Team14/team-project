@@ -45,10 +45,16 @@ public final class DockerEngineInspectorChecks {
                 }
                 byte[] bytes = body.get().getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
-                if (status.get() == 204) {
-                    exchange.sendResponseHeaders(204, -1);
+                int responseStatus = status.get();
+                if (method.get().equals("POST") && path.get().endsWith("/start")
+                        && (exchange.getRequestHeaders().containsKey("Transfer-Encoding")
+                        || exchange.getRequestBody().read() != -1)) {
+                    responseStatus = 400;
+                }
+                if (responseStatus == 204 || responseStatus == 304) {
+                    exchange.sendResponseHeaders(responseStatus, -1);
                 } else {
-                    exchange.sendResponseHeaders(status.get(), bytes.length);
+                    exchange.sendResponseHeaders(responseStatus, bytes.length);
                     exchange.getResponseBody().write(bytes);
                 }
             } catch (IOException expectedWhenClientTimesOut) {
@@ -110,6 +116,9 @@ public final class DockerEngineInspectorChecks {
             status.set(204);
             recovery.start("fake-id");
             require(path.get().endsWith("/start") && method.get().equals("POST"), "START must use Docker POST");
+            status.set(304);
+            recovery.start("fake-id");
+            status.set(204);
             recovery.unpause("fake-id");
             require(path.get().endsWith("/unpause"), "UNPAUSE must use the matching Docker operation");
             recovery.restart("fake-id");
