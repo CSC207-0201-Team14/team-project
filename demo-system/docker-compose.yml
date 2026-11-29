@@ -1,0 +1,39 @@
+name: sentinel-store-demo
+
+x-service: &service
+  image: sentinel-store-demo:local
+  pull_policy: never
+  init: true
+
+services:
+  inventory:
+    <<: *service
+    build: ./service
+    container_name: sentinel-demo-inventory
+    environment:
+      SERVICE_NAME: inventory
+    ports:
+      - "127.0.0.1:18081:8080"
+
+  orders:
+    <<: *service
+    container_name: sentinel-demo-orders
+    environment:
+      SERVICE_NAME: orders
+      INVENTORY_URL: http://inventory:8080/health
+    ports:
+      - "127.0.0.1:18083:8080"
+
+  notices:
+    <<: *service
+    container_name: sentinel-demo-notices
+    environment:
+      SERVICE_NAME: notices
+    ports:
+      - "127.0.0.1:18082:8080"
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${SENTINEL_DEMO_SUBNET:-10.231.54.0/28}
