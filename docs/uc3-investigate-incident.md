@@ -11,7 +11,8 @@ UC3 turns failures detected by monitoring into incidents that a developer can in
    related unresolved failures, runs deterministic diagnostic rules, and saves the new or updated incident.
 2. **List** a system's incidents, including resolved ones, newest first.
 3. **Open** an incident. An open incident moves to investigating, and the developer sees its status, suspected
-   causes, recorded failures, supporting evidence, potential impact, next steps and recommended recovery.
+   causes, recorded failures, supporting evidence, potential impact, next steps and recommended recovery. The
+   recovery itself (UC4) runs from the same incident view.
 
 UC3 does **not** detect failures (that is UC2), edit configuration (UC1), or run recovery and resolve incidents
 (UC4). Investigating an incident never changes a running service.
@@ -26,16 +27,17 @@ UC3 does **not** detect failures (that is UC2), edit configuration (UC1), or run
 | | `IncidentCorrelationPolicy`, `DependencyIncidentCorrelationPolicy` | Strategy: decides which unresolved incident a failure joins. |
 | | `DiagnosticRule`, `ObservedFailureRule`, `DependencyFailureRule`, `PotentialImpactRule` | Strategy: each rule turns a snapshot into findings. |
 | | `RecoveryRecommendationProvider`, `DiagnosticSnapshot`, `DependencyGraph` | Pure helpers with no I/O. |
-| | `ObservationReader` | Port UC3 owns, for loading evidence by ID. |
+| | `ObservationReader`, `IncidentRecoveryRecommendations` | Ports UC3 owns: loading evidence by ID, and the recovery candidates shown with an incident. |
 | | `FailureInput`, `FailureProcessingResult`, `IncidentSummary`, `IncidentDetails` | Immutable input and output data. |
 | Shared (`use_case.shared`) | `IncidentRepository`, `IncidentDataException`, `IncidentWorker`, `ConfigurationReader`, `ConfigurationSnapshot` | Contracts shared with UC4. |
 | Used from other use cases | UC1: `ConfigurationRepository`, `ConfigurationLoadResult`, `ConfigurationStoreException` | Read only, through adapters. |
 | | UC2: `FailureEventListener`, `ObservationStore`, `ObservationLookup`, `ObservationStoreException` | UC3 implements UC2's listener and reads its observations through adapters. |
+| | UC4: `VerifiedRecoveryRecommendations` | Implements `IncidentRecoveryRecommendations` from current health; wired in at the composition root. |
 | Interface adapters (`interface_adapter.investigate_incident`) | `ConfigurationRepositoryReader`, `ObservationLookupReader`, `IncidentFailureConnector` | Adapters from UC1 and UC2 contracts to UC3's ports. |
-| | `InvestigateIncidentController`, `IncidentPresenter`, `IncidentViewModel`, `IncidentListItem`, `IncidentDetailsState` | Controller, presenter and view model for the Incidents tab. |
+| | `InvestigateIncidentController`, `IncidentPresenter`, `IncidentViewModel`, `IncidentListItem`, `IncidentDetailsState` | Controller, presenter and view model for the Incidents & Recovery tab. |
 | Frameworks and drivers | `JsonIncidentRepository`, `IncidentJsonCodec`, `JsonCodec` (`data_access.persistence`) | One JSON file per incident, written atomically. Gson stays in this layer. |
 | | `SingleThreadIncidentWorker` (`infrastructure.scheduling`) | Implements `IncidentWorker`. |
-| | `IncidentView`, `SentinelWindow` (`view`); `Sentinel` (`app`) | The Incidents tab, the four-tab window and the composition root. |
+| | `IncidentView`, `SentinelWindow` (`view`); `Sentinel` (`app`) | The Incidents & Recovery tab (which embeds UC4's `RecoveryPanel`), the main window and the composition root. |
 
 Every source dependency points inward. The use-case layer imports no Swing, Gson, file or thread-pool code,
 and the composition root `app.Sentinel` is the only place that names concrete implementations.
@@ -67,9 +69,16 @@ classDiagram
         <<interface>>
         +assess(FailureInput, ConfigurationSnapshot, unresolved) Incident
     }
+    class IncidentRecoveryRecommendations {
+        <<interface>>
+        +recommend(Incident, ConfigurationSnapshot) List~RecoveryAction~
+    }
     class RecoveryRecommendationProvider {
         +recommend(Incident, ConfigurationSnapshot) List~RecoveryAction~
         +recommend(Incident, ConfigurationSnapshot, recoveredServiceIds) List~RecoveryAction~
+    }
+    class VerifiedRecoveryRecommendations {
+        UC4
     }
     class ObservationReader {
         <<interface>>
@@ -103,7 +112,10 @@ classDiagram
     IncidentInteractor --> ConfigurationReader
     IncidentInteractor --> ObservationReader
     IncidentInteractor --> IncidentAssessment
-    IncidentInteractor --> RecoveryRecommendationProvider
+    IncidentInteractor --> IncidentRecoveryRecommendations
+    RecoveryRecommendationProvider ..|> IncidentRecoveryRecommendations
+    VerifiedRecoveryRecommendations ..|> IncidentRecoveryRecommendations
+    VerifiedRecoveryRecommendations --> RecoveryRecommendationProvider
 ```
 
 The interactor also takes a `Clock`, so the time an incident moves to investigating can be fixed in tests.
@@ -203,6 +215,9 @@ classDiagram
         +addPropertyChangeListener(listener)
     }
     class IncidentView
+    class RecoveryPanel {
+        UC4
+    }
     class Sentinel {
         composition root
         +wireInvestigateIncident(history, lookup, output) IncidentInvestigation
@@ -219,6 +234,7 @@ classDiagram
     IncidentPresenter --> IncidentViewModel
     IncidentView --> IncidentViewModel : observes
     IncidentView --> InvestigateIncidentController
+    IncidentView *-- RecoveryPanel : embeds
     Sentinel ..> IncidentFailureConnector : wires
     Sentinel ..> SingleThreadIncidentWorker : owns
 ```
@@ -310,7 +326,7 @@ sequenceDiagram
     participant I as IncidentInteractor
     participant IR as IncidentRepository
     participant OR as ObservationReader
-    participant RP as RecoveryRecommendationProvider
+    participant RP as IncidentRecoveryRecommendations
     participant Pr as IncidentPresenter
     participant VM as IncidentViewModel
 
@@ -333,8 +349,10 @@ sequenceDiagram
         I->>IR: save(incident.startInvestigation(now))
     end
     I->>OR: findByIds(related services, evidence IDs not in the failures)
-    OR-->>I: observations found
+    OR-->>I: observations found, or a read failure
     I->>RP: recommend(incident, configuration)
+    RP-->>I: actions, or a read failure
+    Note over I: A history read failure marks that part unavailable
     I->>Pr: presentDetails(IncidentDetails)
     Pr->>VM: setDetails(state) on the EDT
     VM-->>V: property change
@@ -342,6 +360,8 @@ sequenceDiagram
 
 `IncidentDetails` lists the evidence IDs that could not be loaded, and the presenter shows them as
 unavailable. If opening the incident changed its status, the view asks for the list again so the row matches.
+The recovery panel below the details shows the recommendations; its preview, confirmation and verification
+flow is described in the [UC4 guide](uc4-recover-service.md).
 
 ## Design decisions and tradeoffs
 
@@ -379,13 +399,27 @@ found are returned in `IncidentDetails` and shown as unavailable. When a system 
 configured dependencies, the observed-failure findings say that dependency-based impact analysis is not
 possible (extension 3a), so the lack of related findings is not mistaken for evidence of independence.
 
+### Unreadable monitoring history does not hide an incident
+Opening an incident reads monitoring history twice: to load evidence by ID, and to compute recommendations
+from current health. Either read can fail when the observation store is unavailable. The incident, its
+failures and its findings are still known, so `openIncident` presents the details and records why each part is
+incomplete (`IncidentDetails.getEvidenceUnavailableReason` and `getRecommendationsUnavailableReason`). The
+presenter says the history could not be read, instead of claiming the evidence expired or that no recovery is
+supported, and the manual next steps still apply. Failing to read the incident itself or its configuration
+is still reported as an error.
+
 ### Recommendations target the most upstream failure
 `RecoveryRecommendationProvider` recommends a Docker container only for a failing service that does not require
 another failing service outside its dependency cycle. HTTP services get the findings' manual next steps
 (extension 5a). Action IDs come from the incident and service IDs, so they stay the same each time the incident
-is opened. Recorded failures stay in an incident after a service recovers, so UC4 passes the services that have
-recovered. Those no longer block the services that require them, and the next failing service downstream
-becomes a target. The recovered service itself stays in the list, and UC4 decides not to restart it.
+is opened. Recorded failures stay in an incident after a service recovers, so the provider also accepts the
+services that have recovered. Those no longer block the services that require them, and the next failing
+service downstream becomes a target.
+
+`IncidentInteractor` depends only on the `IncidentRecoveryRecommendations` port (Dependency Inversion). The
+composition root injects UC4's `VerifiedRecoveryRecommendations`, which assesses each failing service's current
+health, passes the recovered ones to the provider and drops them from the list. So the incident view and
+UC4's preview and execution always show the same recommendations.
 
 ### Delivery contract and idempotency
 `processFailure` returns `PROCESSED`, `RETRYABLE` (storage could not be read) or `REJECTED` (the input cannot be
@@ -424,8 +458,8 @@ would let a continuing failure open a duplicate. A file removed while it is bein
 `IncidentPresenter` turns output data into display text and updates `IncidentViewModel` on the EDT.
 `IncidentView` listens for property changes and renders them, so the presenter and the use case never touch
 Swing components. The view model holds only strings and IDs, and the view only forwards selections to the
-controller. The Incidents tab takes its list of systems from UC1's presenter output, forwarded by the
-composition root, so UC3 needs no query of its own for configured systems.
+controller. The Incidents & Recovery tab takes its list of systems from UC1's presenter output, forwarded by
+the composition root, so UC3 needs no query of its own for configured systems.
 
 ## Tests
 
@@ -434,13 +468,13 @@ composition root, so UC3 needs no query of its own for configured systems.
 | `entity.IncidentRestoreChecks` | `Incident.restore` accepts stored incidents and rejects broken invariants |
 | `IncidentDiagnosisChecks` | Each rule, unknown causes, stale and conflicting evidence, cycles, systems without dependencies, correlation including ambiguous, interrupted, repeated and unrelated failures |
 | `RecoveryRecommendationChecks` | Most upstream target, HTTP root causes, cycles, recovered services no longer blocking dependents, stable action IDs |
-| `IncidentContractChecks` | Processing results, redelivery after resolution, removed services, the investigating transition, missing evidence, listing, service names, storage errors |
+| `IncidentContractChecks` | Processing results, redelivery after resolution, removed services, the investigating transition, missing evidence, unreadable monitoring history, listing, service names, storage errors |
 | `SingleThreadIncidentWorkerChecks` | Order, one non-daemon thread, idle exit and replacement, draining on close |
 | `SerializedIncidentChecks` | Serialized calls, non-blocking UI requests, interruption, a closed worker, nested calls, sharing with recovery |
 | `data_access.persistence.JsonIncidentRepositoryChecks` | Round trip of a full incident, failed saves, corrupt and misnamed files, dangling links, shared JSON formats |
 | `interface_adapter.investigate_incident.IncidentReaderChecks` | Exception translation in both reader adapters |
 | `interface_adapter.investigate_incident.IncidentFailureConnectorChecks` | Owner lookup, skipped files, conflicting owners, history failures, evidence window, result mapping |
-| `interface_adapter.investigate_incident.IncidentPresenterChecks` | EDT updates, unknown and suspected causes, unavailable evidence, impact, recommendations, history |
+| `interface_adapter.investigate_incident.IncidentPresenterChecks` | EDT updates, unknown and suspected causes, unavailable evidence and recommendations, impact, history |
 | `app.IncidentMonitoringChecks` | UC2 to UC3 delivery, retry after a failed read, persistence across a restart, reopening with historical evidence |
 
 `InvestigateIncidentCheckSuite` runs all of them. Compile with `mvn test-compile`, then run it from the project
@@ -451,12 +485,7 @@ root with Gson on the class path (`mvn dependency:copy-dependencies` copies it t
 
 ## Known limitations
 
-- **Monitoring is not connected in the desktop app yet.** UC2's observation store and scheduler are not in
-  `main`, so `Sentinel` passes a placeholder store. The Incidents tab lists stored incidents, and evidence
-  outside each failure event shows as unavailable. `IncidentMonitoringChecks` covers the connected path.
-- **The Incidents tab recommends from recorded failures only.** UC3 cannot read service health history, so
-  after a root cause recovers the tab still shows it and not its failing dependent. UC4's preview and execution
-  pass recovered services and do target the dependent.
 - **Every query reads every incident file.** Listing incidents and processing a failure parse all stored
   incidents, so they get slower as history grows.
-- **Recover… stays disabled** until UC4's controller and view are wired.
+- **Recommendations read every failing service's history.** Opening an incident reads the observation history
+  of each failing service to judge recovery, which also grows with history.
