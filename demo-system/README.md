@@ -44,14 +44,15 @@ same configuration:
 | Store Notices | HTTP `http://127.0.0.1:18082/health` | Independent; exercises the HTTP checker |
 
 Every service checks every 2 s with a 1 s timeout, and needs 2 failed checks to fail and 2 passing checks to
-recover. Copy the file into Sentinel's data directory before starting the app:
+recover. From `demo-system/`, copy the file into Sentinel's data directory before starting the app:
 
-- PowerShell: `New-Item -ItemType Directory -Force "$HOME\.sentinel\systems" | Out-Null; Copy-Item demo-system\sentinel\systems\*.json "$HOME\.sentinel\systems\"`
-- macOS or Linux: `mkdir -p ~/.sentinel/systems && cp demo-system/sentinel/systems/*.json ~/.sentinel/systems/`
+- PowerShell: `New-Item -ItemType Directory -Force "$HOME\.sentinel\systems" | Out-Null; Copy-Item sentinel\systems\*.json "$HOME\.sentinel\systems\"`
+- macOS or Linux: `mkdir -p ~/.sentinel/systems && cp sentinel/systems/*.json ~/.sentinel/systems/`
 
 ## 3. Walk through UC1 to UC4
 
-Start Sentinel from the repository root with `mvn compile exec:java -Dexec.mainClass=app.Sentinel`.
+Go back to the repository root (`cd ..`) and start Sentinel with
+`mvn compile exec:java -Dexec.mainClass=app.Sentinel`.
 
 1. **UC1, Configure:** select **Store demo** to see the three services and the `Orders API → Inventory`
    dependency.
@@ -89,7 +90,7 @@ took 6.3 s, using 51 MiB of memory in total. One `POST /fail` made inventory and
 notices stayed at `200`; restarting inventory alone brought all three back to `200`.
 
 **Full UC1–UC4 flow.** The walkthrough above was driven through the real Sentinel window, built from `main`
-plus the UC4 outer layers in #15, with a fresh data directory for each run:
+with all four use cases merged (UC4's outer layers arrived in #15), using a fresh data directory for each run:
 
 | Fault | UC1 | UC2 | UC3 incident and cause | UC4 operation | Resolved |
 |---|---|---|---|---|---|
@@ -97,7 +98,8 @@ plus the UC4 outer layers in #15, with a fresh data directory for each run:
 | `docker stop` | Loaded | 3 services monitored | Inventory + Orders; Inventory suspected | `START` (see below) | Yes, with the fix below |
 | `docker pause` | Loaded | 3 services monitored | Inventory + Orders; Inventory suspected | `UNPAUSE` succeeded | Yes |
 
-**Known issue in #15.** `DockerRecoveryGateway` sends every operation with a streamed empty request body.
+**Known issue: `START` recovery.** In `main`, `DockerRecoveryGateway` (added in #15) sends every operation with
+a streamed empty request body.
 Docker rejects `start` when any body is present (`HTTP 400: starting container with non-empty request body was
 deprecated since API v1.22 and removed in v1.24`), so `START` fails and the incident stays unresolved.
 `restart` and `unpause` accept the body. Sending `start` without a body returns `204`, and with that change the
