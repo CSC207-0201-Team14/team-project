@@ -1,0 +1,178 @@
+package view;
+
+import interface_adapter.investigate_incident.IncidentDetailsState;
+import interface_adapter.investigate_incident.IncidentDetailsState.RecoveryChoice;
+import interface_adapter.recover_service.RecoveryController;
+import interface_adapter.recover_service.RecoveryViewModel;
+import use_case.recover_service.RecoveryPreview;
+
+import javax.swing.BoxLayout;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JTextArea;
+import java.awt.FlowLayout;
+import java.util.Objects;
+import java.util.UUID;
+
+/** Swing controls for the selected incident's recovery actions. */
+final class RecoveryPanel extends JPanel {
+    private final RecoveryController controller;
+    private final Runnable refreshDetails;
+    private final JComboBox<RecoveryChoice> recommendations = new JComboBox<>();
+    private final JButton previewButton = new JButton("Preview");
+    private final JButton confirmButton = new JButton("Confirm operation");
+    private final JButton manualButton = new JButton("Begin manual verification");
+    private final JButton verifyButton = new JButton("Verify recovery");
+    private final JButton historyButton = new JButton("Recovery history");
+    private final JTextArea result = messageArea();
+    private final JTextArea note = messageArea();
+
+    private UUID incidentId;
+    private long selection;
+    private RecoveryPreview preview;
+    private long requestedSelection;
+    private boolean refreshAfterRequest;
+    private boolean unresolved;
+    private boolean busy;
+    private boolean updatingChoices;
+
+    RecoveryPanel(RecoveryController controller, RecoveryViewModel model, Runnable refreshDetails) {
+        this.controller = controller;
+        this.refreshDetails = refreshDetails;
+        model.addListener(event -> showResult(model));
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        recommendations.getAccessibleContext().setAccessibleName("Recommended recovery action");
+        add(recommendations);
+        add(note);
+        JPanel execution = new JPanel(new FlowLayout(FlowLayout.LEADING));
+        execution.add(previewButton);
+        execution.add(confirmButton);
+        add(execution);
+        JPanel verification = new JPanel(new FlowLayout(FlowLayout.LEADING));
+        verification.add(manualButton);
+        verification.add(verifyButton);
+        verification.add(historyButton);
+        add(verification);
+        add(result);
+        updateButtons();
+
+        recommendations.addActionListener(event -> {
+            if (!updatingChoices) {
+                preview = null;
+                result.setText("");
+                updateButtons();
+            }
+        });
+        previewButton.addActionListener(event -> {
+            RecoveryChoice choice = (RecoveryChoice) recommendations.getSelectedItem();
+            start(() -> controller.preview(incidentId, choice.id()), false);
+        });
+        confirmButton.addActionListener(event -> confirm());
+        manualButton.addActionListener(event -> start(
+                () -> controller.beginManualVerification(incidentId), true));
+        verifyButton.addActionListener(event -> start(() -> controller.verify(incidentId), true));
+        historyButton.addActionListener(event -> start(() -> controller.history(incidentId), false));
+    }
+
+    void select(UUID id) {
+        if (Objects.equals(incidentId, id)) {
+            return;
+        }
+        selection++;
+        incidentId = id;
+        unresolved = false;
+        preview = null;
+        result.setText("");
+        note.setText("");
+        recommendations.removeAllItems();
+        updateButtons();
+    }
+
+    void showDetails(IncidentDetailsState details) {
+        select(details.getIncidentId());
+        unresolved = !details.getStatus().equals("Resolved");
+        note.setText(details.getRecommendationNote());
+        RecoveryChoice selected = (RecoveryChoice) recommendations.getSelectedItem();
+        updatingChoices = true;
+        recommendations.removeAllItems();
+        details.getRecoveryChoices().forEach(recommendations::addItem);
+        if (selected != null) {
+            details.getRecoveryChoices().stream().filter(choice -> choice.id().equals(selected.id())).findFirst()
+                    .ifPresent(recommendations::setSelectedItem);
+        }
+        updatingChoices = false;
+        if (preview != null && !matchesCurrentChoice(preview)) {
+            preview = null;
+            result.setText("");
+        }
+        updateButtons();
+    }
+
+    private boolean matchesCurrentChoice(RecoveryPreview candidate) {
+        RecoveryChoice current = (RecoveryChoice) recommendations.getSelectedItem();
+        return unresolved && current != null && current.id().equals(candidate.getAction().getId());
+    }
+
+    private void confirm() {
+        RecoveryPreview approved = preview;
+        if (approved == null) {
+            return;
+        }
+        long currentSelection = selection;
+        String target = approved.getContainerId() + " (" + approved.getState().getContainerIdentity().orElseThrow() + ")";
+        int choice = JOptionPane.showConfirmDialog(this,
+                approved.getDecision().getOperation().orElseThrow() + " " + target + "?",
+                "Confirm Docker recovery", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
+        if (choice == JOptionPane.OK_OPTION && currentSelection == selection && preview == approved && unresolved) {
+            start(() -> controller.confirm(approved), true);
+        }
+    }
+
+    private void start(Runnable operation, boolean refresh) {
+        requestedSelection = selection;
+        refreshAfterRequest = refresh;
+        preview = null;
+        busy = true;
+        result.setText("Working...");
+        updateButtons();
+        operation.run();
+    }
+
+    private void showResult(RecoveryViewModel state) {
+        busy = false;
+        if (selection == requestedSelection) {
+            RecoveryPreview candidate = state.preview();
+            if (candidate == null || matchesCurrentChoice(candidate)) {
+                preview = candidate;
+                result.setText(state.text());
+            } else {
+                preview = null;
+                result.setText("");
+            }
+            if (refreshAfterRequest) {
+                refreshDetails.run();
+            }
+        }
+        updateButtons();
+    }
+
+    private void updateButtons() {
+        recommendations.setEnabled(!busy && unresolved && recommendations.getItemCount() > 0);
+        previewButton.setEnabled(recommendations.isEnabled());
+        confirmButton.setEnabled(!busy && unresolved && preview != null);
+        manualButton.setEnabled(!busy && unresolved);
+        verifyButton.setEnabled(!busy && unresolved);
+        historyButton.setEnabled(!busy && incidentId != null);
+    }
+
+    private static JTextArea messageArea() {
+        JTextArea area = new JTextArea();
+        area.setEditable(false);
+        area.setOpaque(false);
+        area.setLineWrap(true);
+        area.setWrapStyleWord(true);
+        return area;
+    }
+}

@@ -11,14 +11,16 @@ import java.util.UUID;
  */
 public final class ServiceVerification {
     private final UUID serviceId;
+    private final String serviceName;
     private final ServiceHealth health;
     private final int consecutivePasses;
     private final int requiredPasses;
     private final String explanation;
 
-    public ServiceVerification(UUID serviceId, ServiceHealth health, int consecutivePasses, int requiredPasses,
+    public ServiceVerification(UUID serviceId, String serviceName, ServiceHealth health, int consecutivePasses, int requiredPasses,
                                String explanation) {
         this.serviceId = Objects.requireNonNull(serviceId, "serviceId");
+        this.serviceName = Objects.requireNonNull(serviceName, "serviceName");
         this.health = Objects.requireNonNull(health, "health");
         this.consecutivePasses = consecutivePasses;
         this.requiredPasses = requiredPasses;
@@ -28,6 +30,7 @@ public final class ServiceVerification {
         }
     }
 
+    public String getServiceName() { return serviceName; }
     public UUID getServiceId() { return serviceId; }
     /** Health evaluated only from checks recorded inside the evaluation window. */
     public ServiceHealth getHealth() { return health; }
