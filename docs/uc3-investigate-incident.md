@@ -385,11 +385,21 @@ more than one incident, it opens a new one instead of guessing.
 
 ### Facts and hypotheses are kept apart
 `observed-failure` findings record what failed and state that the cause is unknown. `failed-dependency`
-findings name a suspected cause only when a required service failed at or before the dependent service, and
-cite both checks and the dependency path. `potential-impact` findings name services that may be affected but
-have no recorded failure. The presenter labels every cause as "suspected, not confirmed" and says "Cause
-unknown" when no finding names one (extension 1a). Reassessment replaces the active findings and keeps the
-earlier ones in the incident's history.
+findings name a suspected cause only when a required service is still failing and its current failure started
+before the dependent service's, or less than one of its check intervals after. They cite where each failure
+started, the latest failed checks and the dependency path. `potential-impact` findings name services that may
+be affected but have no recorded failure. The presenter labels every cause as "suspected, not confirmed" and
+says "Cause unknown" when no finding names one (extension 1a). Reassessment replaces the active findings and
+keeps the earlier ones in the incident's history.
+
+### Failure order is judged by when failures started
+Each service is polled on its own schedule, so the latest failed check of a required service is often later
+than the dependent service's even when the required service failed first. Comparing latest checks made the
+suspected cause disappear whenever the dependent service crossed its threshold first; in the demo system this
+happened in two of three runs. The rule therefore compares failure onsets (`DiagnosticSnapshot.failureOnset`:
+the first failed check after the latest pass). A passing check restarts the failure, and a monitoring error
+neither starts nor ends it. One check interval of tolerance absorbs polling delay; a required service whose
+failure started a full interval later is still not treated as the cause.
 
 ### Evidence is never invented
 `openIncident` takes evidence from the failure events first and loads the rest by ID through
@@ -466,7 +476,7 @@ the composition root, so UC3 needs no query of its own for configured systems.
 | Check class | Covers |
 |---|---|
 | `entity.IncidentRestoreChecks` | `Incident.restore` accepts stored incidents and rejects broken invariants |
-| `IncidentDiagnosisChecks` | Each rule, unknown causes, stale and conflicting evidence, cycles, systems without dependencies, correlation including ambiguous, interrupted, repeated and unrelated failures |
+| `IncidentDiagnosisChecks` | Each rule, unknown causes, stale and conflicting evidence, failure onsets regardless of polling order, cycles, systems without dependencies, correlation including ambiguous, interrupted, repeated and unrelated failures |
 | `RecoveryRecommendationChecks` | Most upstream target, HTTP root causes, cycles, recovered services no longer blocking dependents, stable action IDs |
 | `IncidentContractChecks` | Processing results, redelivery after resolution, removed services, the investigating transition, missing evidence, unreadable monitoring history, listing, service names, storage errors |
 | `SingleThreadIncidentWorkerChecks` | Order, one non-daemon thread, idle exit and replacement, draining on close |

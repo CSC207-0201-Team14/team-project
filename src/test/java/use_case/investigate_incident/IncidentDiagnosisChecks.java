@@ -36,6 +36,7 @@ public final class IncidentDiagnosisChecks {
         correlatesConservatively();
         verifiesInteractorWithRealStrategies();
         handlesRedeliveryAfterResolution();
+        comparesWhenFailuresStartedNotLatestChecks();
         System.out.println("UC3 diagnosis checks passed");
     }
 
@@ -61,6 +62,51 @@ public final class IncidentDiagnosisChecks {
         check(reordered.size() == findings.size()
                 && reordered.get(0).getObservationIds().equals(finding.getObservationIds()),
                 "Input order preserves the diagnosis and evidence order");
+    }
+
+    /** Services are polled on their own schedules, so the latest failed checks can arrive in either order. */
+    private static void comparesWhenFailuresStartedNotLatestChecks() {
+        Fixture fixture = new Fixture();
+        DiagnosticRule dependencyRule = new DependencyFailureRule(UUID::randomUUID);
+        HealthCheckResult apiStart = result(fixture.api, 70, HealthCheckResult.Outcome.FAIL);
+        HealthCheckResult dbStart = result(fixture.db, 71, HealthCheckResult.Outcome.FAIL);
+        HealthCheckResult apiLatest = result(fixture.api, 84, HealthCheckResult.Outcome.FAIL);
+        HealthCheckResult dbLatest = result(fixture.db, 85, HealthCheckResult.Outcome.FAIL);
+        FailureEvent api = failure(fixture.api, 72);
+        FailureEvent db = failure(fixture.db, 73);
+        DiagnosticSnapshot interleaved = fixture.snapshot(List.of(api, db),
+                List.of(apiStart, dbStart, apiLatest, dbLatest));
+        check(interleaved.failureOnset(fixture.db).orElseThrow() == dbStart
+                        && interleaved.failureOnset(fixture.api).orElseThrow() == apiStart,
+                "The onset is the first failed check of the current failure");
+        List<DiagnosticFinding> findings = dependencyRule.evaluate(interleaved);
+        check(findings.size() == 1 && findings.get(0).getSuspectedCauseServiceId().orElseThrow().equals(fixture.db),
+                "A required service whose latest check is later, but which started failing first, stays the cause");
+        check(Set.copyOf(findings.get(0).getObservationIds()).equals(Set.of(apiStart.getId(), apiLatest.getId(),
+                        dbStart.getId(), dbLatest.getId())),
+                "The finding cites when each failure started and the latest failed checks");
+
+        DiagnosticSnapshot fullIntervalLater = fixture.snapshot(List.of(api, failure(fixture.db, 85)),
+                List.of(apiStart, apiLatest, result(fixture.db, 80, HealthCheckResult.Outcome.FAIL)));
+        check(dependencyRule.evaluate(fullIntervalLater).isEmpty(),
+                "A required service that started failing a full check interval later is not a suspected cause");
+        DiagnosticSnapshot withinInterval = fixture.snapshot(List.of(api, failure(fixture.db, 85)),
+                List.of(apiStart, apiLatest, result(fixture.db, 79, HealthCheckResult.Outcome.FAIL)));
+        check(dependencyRule.evaluate(withinInterval).size() == 1,
+                "Detection up to one check interval later still allows the required service to have failed first");
+
+        DiagnosticSnapshot restarted = fixture.snapshot(List.of(api, failure(fixture.db, 85)), List.of(apiStart,
+                apiLatest, result(fixture.db, 50, HealthCheckResult.Outcome.FAIL),
+                result(fixture.db, 60, HealthCheckResult.Outcome.PASS),
+                result(fixture.db, 82, HealthCheckResult.Outcome.FAIL)));
+        check(restarted.failureOnset(fixture.db).orElseThrow().getTimestamp().equals(at(82))
+                        && dependencyRule.evaluate(restarted).isEmpty(),
+                "A passing check restarts the failure, so an earlier failure cannot make it the cause");
+        DiagnosticSnapshot errorBetween = fixture.snapshot(List.of(api, db), List.of(apiStart, apiLatest, dbStart,
+                result(fixture.db, 78, HealthCheckResult.Outcome.MONITORING_ERROR), dbLatest));
+        check(errorBetween.failureOnset(fixture.db).orElseThrow() == dbStart
+                        && dependencyRule.evaluate(errorBetween).size() == 1,
+                "A monitoring error neither starts nor ends the failure");
     }
 
     private static void handlesUnknownUnavailableAndStaleEvidence() {
