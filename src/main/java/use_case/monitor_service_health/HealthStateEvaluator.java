@@ -16,100 +16,93 @@ import java.util.Set;
 import java.util.UUID;
 
 public final class HealthStateEvaluator {
+    static final Comparator<HealthCheckResult> CHRONOLOGICAL =
+            Comparator.comparing(HealthCheckResult::getTimestamp).thenComparing(HealthCheckResult::getId);
 
-    public HealthEvaluation evaluate(
-            Service service,
-            List<HealthCheckResult> history
-    ) {
-        Objects.requireNonNull(service, "service");
-        Objects.requireNonNull(history, "history");
+    public HealthEvaluation evaluate(Service service, List<HealthCheckResult> history) {
+        return new Accumulator().append(service, history);
+    }
 
-        List<HealthCheckResult> observations = new ArrayList<>(history);
-        Set<UUID> observationIds = new HashSet<>();
+    /** Threshold state, bounded by the failure threshold rather than the length of the history. */
+    static final class Accumulator {
+        private HealthStatus status = HealthStatus.UNKNOWN;
+        private int consecutivePasses;
+        private final List<HealthCheckResult> consecutiveFailures = new ArrayList<>();
+        private FailureEvent latestFailure;
+        private HealthCheckResult latest;
 
-        for (HealthCheckResult result : observations) {
-            Objects.requireNonNull(result, "observation");
+        Accumulator() { }
 
-            if (!result.getServiceId().equals(service.getId())
-                    || !observationIds.add(result.getId())) {
-                throw new IllegalArgumentException(
-                        "History must contain distinct observations "
-                                + "for the requested service"
-                );
+        Accumulator(Accumulator previous) {
+            status = previous.status;
+            consecutivePasses = previous.consecutivePasses;
+            consecutiveFailures.addAll(previous.consecutiveFailures);
+            latestFailure = previous.latestFailure;
+            latest = previous.latest;
+        }
+
+        HealthCheckResult latest() {
+            return latest;
+        }
+
+        HealthEvaluation append(Service service, List<HealthCheckResult> history) {
+            Objects.requireNonNull(service, "service");
+            Objects.requireNonNull(history, "history");
+            List<HealthCheckResult> observations = new ArrayList<>(history);
+            Set<UUID> ids = new HashSet<>();
+            for (HealthCheckResult result : observations) {
+                Objects.requireNonNull(result, "observation");
+                if (!result.getServiceId().equals(service.getId()) || !ids.add(result.getId())) {
+                    throw new IllegalArgumentException(
+                            "History must contain distinct observations for the requested service");
+                }
             }
-        }
-
-        observations.sort(
-                Comparator.comparing(HealthCheckResult::getTimestamp)
-                        .thenComparing(HealthCheckResult::getId)
-        );
-
-        if (observations.isEmpty()) {
-            return new HealthEvaluation(
-                    ServiceHealth.unobserved(service.getId()),
-                    null
-            );
-        }
-
-        HealthStatus status = HealthStatus.UNKNOWN;
-        int consecutivePasses = 0;
-        List<HealthCheckResult> consecutiveFailures = new ArrayList<>();
-        FailureEvent latestFailure = null;
-        List<FailureEvent> failureEvents = new ArrayList<>();
-
-        for (HealthCheckResult result : observations) {
-            switch (result.getOutcome()) {
-                case PASS:
-                    consecutiveFailures.clear();
-                    consecutivePasses++;
-
-                    if (consecutivePasses
-                            >= service.getMonitoringPolicy().getRecoveryThreshold()) {
-                        status = HealthStatus.HEALTHY;
+            observations.sort(CHRONOLOGICAL);
+            if (latest != null && !observations.isEmpty()
+                    && CHRONOLOGICAL.compare(observations.get(0), latest) <= 0) {
+                throw new IllegalArgumentException("New observations must follow the evaluated history");
+            }
+            List<FailureEvent> events = new ArrayList<>();
+            int failureThreshold = service.getMonitoringPolicy().getFailureThreshold();
+            int recoveryThreshold = service.getMonitoringPolicy().getRecoveryThreshold();
+            for (HealthCheckResult result : observations) {
+                switch (result.getOutcome()) {
+                    case PASS:
+                        consecutiveFailures.clear();
+                        if (consecutivePasses < recoveryThreshold) {
+                            consecutivePasses++;
+                        }
+                        if (consecutivePasses >= recoveryThreshold) {
+                            status = HealthStatus.HEALTHY;
+                            latestFailure = null;
+                        }
+                        break;
+                    case FAIL:
+                        consecutivePasses = 0;
+                        if (consecutiveFailures.size() < failureThreshold) {
+                            consecutiveFailures.add(result);
+                        }
+                        if (consecutiveFailures.size() >= failureThreshold && status != HealthStatus.UNHEALTHY) {
+                            status = HealthStatus.UNHEALTHY;
+                            UUID eventId = UUID.nameUUIDFromBytes(
+                                    ("monitoring-failure:" + result.getId()).getBytes(StandardCharsets.UTF_8));
+                            latestFailure = new FailureEvent(eventId, service.getId(), result.getTimestamp(),
+                                    consecutiveFailures);
+                            events.add(latestFailure);
+                        }
+                        break;
+                    case MONITORING_ERROR:
+                        consecutivePasses = 0;
+                        consecutiveFailures.clear();
+                        status = HealthStatus.UNKNOWN;
                         latestFailure = null;
-                    }
-                    break;
-
-                case FAIL:
-                    consecutivePasses = 0;
-                    consecutiveFailures.add(result);
-
-                    if (consecutiveFailures.size()
-                            >= service.getMonitoringPolicy().getFailureThreshold()
-                            && status != HealthStatus.UNHEALTHY) {
-                        status = HealthStatus.UNHEALTHY;
-
-                        String eventKey = "monitoring-failure:" + result.getId();
-                        UUID eventId = UUID.nameUUIDFromBytes(
-                                eventKey.getBytes(StandardCharsets.UTF_8)
-                        );
-
-                        latestFailure = new FailureEvent(
-                                eventId,
-                                service.getId(),
-                                result.getTimestamp(),
-                                consecutiveFailures
-                        );
-
-                        failureEvents.add(latestFailure);
-                    }
-                    break;
-
-                case MONITORING_ERROR:
-                    consecutivePasses = 0;
-                    consecutiveFailures.clear();
-                    status = HealthStatus.UNKNOWN;
-                    latestFailure = null;
-                    break;
+                        break;
+                }
+                latest = result;
             }
+            ServiceHealth health = latest == null ? ServiceHealth.unobserved(service.getId())
+                    : ServiceHealth.evaluated(status, latest);
+            return new HealthEvaluation(health, latestFailure, events);
         }
-
-        HealthCheckResult latest = observations.get(observations.size() - 1);
-
-        return new HealthEvaluation(
-                ServiceHealth.evaluated(status, latest),
-                latestFailure,
-                failureEvents
-        );
     }
 }

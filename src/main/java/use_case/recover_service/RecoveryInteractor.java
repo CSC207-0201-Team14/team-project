@@ -285,12 +285,12 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
         Map<UUID, Service> services = configuration.get().getSystem().getServices().stream()
                 .collect(Collectors.toMap(Service::getId, Function.identity()));
         Map<UUID, List<HealthCheckResult>> fresh = new HashMap<>();
+        Instant now = clock.instant();
         for (UUID serviceId : incident.getRecoveryRequiredServiceIds()) {
             if (services.containsKey(serviceId)) {
-                fresh.put(serviceId, history(serviceId));
+                fresh.put(serviceId, history(serviceId, windowStart.get(), now));
             }
         }
-        Instant now = clock.instant();
         VerificationResult result = verifier.evaluate(incident, windowStart.get(), services, fresh, now);
         if (!result.isSatisfied()) {
             output.presentVerification(result);
@@ -313,12 +313,13 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
     }
 
     /**
-     * The service's full observation history, oldest first. RecoveryVerifier selects the checks inside its
-     * window, so no filtering happens here. Storage failures become IncidentDataException, like other data access.
+     * Reads only the verification window. RecoveryVerifier also excludes checks before later incident failures.
+     * Storage failures become IncidentDataException, like other data access.
      */
-    private List<HealthCheckResult> history(UUID serviceId) {
+    private List<HealthCheckResult> history(UUID serviceId, Instant earliest, Instant latest) {
         try {
-            return observations.findByServiceId(serviceId);
+            return earliest.isAfter(latest) ? List.of()
+                    : observations.findByServiceIdBetween(serviceId, earliest, latest);
         } catch (ObservationStoreException exception) {
             throw new IncidentDataException("Observations could not be read: " + exception.getMessage(), exception);
         }

@@ -8,6 +8,7 @@ import entity.MonitoringTarget;
 import entity.Service;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -144,6 +145,13 @@ public final class IncidentFailureConnectorChecks {
 
         @Override
         public List<HealthCheckResult> findByServiceId(UUID id) {
+            throw new AssertionError("Incident delivery must use a bounded history query");
+        }
+
+        @Override
+        public List<HealthCheckResult> findByServiceIdBetween(UUID id, Instant earliest, Instant latest) {
+            check(earliest.equals(at(5)) && latest.equals(at(20)),
+                    "The query must use the configured inclusive evidence window");
             reads.add(id);
             if (id.equals(unreadable)) {
                 throw new ObservationStoreException("Cannot read history", null);

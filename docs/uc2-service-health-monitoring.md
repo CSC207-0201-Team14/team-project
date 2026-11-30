@@ -28,7 +28,7 @@ resolution verification. UC2 provides observations to those use cases without ex
 | Entities (`entity`) | `Service`, `MonitoringTarget`, `MonitoringPolicy` | Immutable configured service identity, target and monitoring thresholds. |
 | Entities (`entity`) | `HealthCheckResult`, `ServiceHealth`, `HealthStatus`, `FailureEvent` | Recorded observations, evaluated state and threshold-crossing evidence. |
 | Use case (`use_case.monitor_service_health`) | `MonitoringInputBoundary`, `MonitoringInteractor`, `MonitoringOutputBoundary` | Coordinate one check, storage, evaluation, event delivery and presentation. |
-| Use case | `HealthStateEvaluator`, `HealthEvaluation` | Pure replay of observation history and deterministic failure-event generation. |
+| Use case | `HealthStateEvaluator`, `MonitoringHistory`, `HealthEvaluation` | Pure threshold evaluation, per-service incremental checkpoints and deterministic failure-event generation. |
 | Use case | `MonitoringSessionInputBoundary`, `MonitoringSessionInteractor` | Manage active sessions, prevent duplicate starts and cancel future checks. |
 | Use-case ports | `HealthChecker`, `ObservationStore`, `ObservationLookup`, `FailureEventListener`, `MonitoringScheduler`, `MonitoringTask` | Define checking, storage, evidence lookup, delivery and scheduling capabilities. |
 | Interface adapters | `MonitoringController`, `MonitoringPresenter`, `MonitoringViewModel` | Translate UI actions, dispatch checks off the EDT and maintain per-service display state on the EDT. |
@@ -67,6 +67,7 @@ classDiagram
         <<interface>>
         +save(HealthCheckResult)
         +findByServiceId(UUID) List~HealthCheckResult~
+        +findByServiceIdBetween(UUID, earliest, latest) List~HealthCheckResult~
     }
     class ObservationLookup {
         <<interface>>
@@ -77,6 +78,7 @@ classDiagram
         +deliver(FailureEvent) boolean
     }
     class MonitoringInteractor
+    class MonitoringHistory
     class HealthStateEvaluator {
         +evaluate(Service, history) HealthEvaluation
     }
@@ -94,7 +96,9 @@ classDiagram
     MonitoringInteractor --> ObservationStore
     MonitoringInteractor --> MonitoringOutputBoundary
     MonitoringInteractor --> FailureEventListener
-    MonitoringInteractor --> HealthStateEvaluator
+    MonitoringInteractor --> MonitoringHistory
+    MonitoringHistory --> ObservationStore
+    MonitoringHistory --> HealthStateEvaluator
     HealthStateEvaluator --> HealthEvaluation
     HealthEvaluation --> ServiceHealth
     HealthEvaluation --> FailureEvent
@@ -209,13 +213,13 @@ sequenceDiagram
         UC2->>Presenter: presentError(message)
     else Save succeeds
         UC2->>Presenter: presentCheckResult(observation)
-        UC2->>Store: findByServiceId(service ID)
+        UC2->>Store: Read full history for replay, otherwise timestamp range
         alt History read fails
             UC2->>Presenter: presentError(message)
         else History is readable
-            Store-->>UC2: recorded history
-            UC2->>Evaluator: evaluate(service, history)
-            Evaluator-->>UC2: health and historical threshold events
+            Store-->>UC2: full history or new observations
+            UC2->>Evaluator: Replay or append using MonitoringHistory
+            Evaluator-->>UC2: health and threshold events from this batch
             loop Each event not pending or confirmed
                 Note over UC2: Enqueue the event before attempting delivery
                 UC2->>Listener: deliver(event)
@@ -267,8 +271,16 @@ sequenceDiagram
 ## Health rules and event identity
 
 History is copied, checked for distinct observation IDs belonging to the requested service, then sorted
-by timestamp and UUID. Empty history produces `UNKNOWN`. Evaluation replays the full history using
-the service's current policy.
+by timestamp and UUID. Empty history produces `UNKNOWN`. The public evaluator can replay full history
+using the service's current policy. During polling, `MonitoringHistory` retains per-service threshold
+state and the latest evaluated observation. After an initial replay, it queries from that timestamp
+and processes only later timestamp/UUID pairs. The accumulator keeps failure evidence up to the failure
+threshold and caps the pass counter at the recovery threshold; it does not retain all observations.
+
+Threshold changes, older timestamps or earlier/equal UUIDs at the latest timestamp trigger full replay.
+A failed incremental read leaves the checkpoint unchanged, so the next read covers the missed interval.
+A required rebuild invalidates the old checkpoint before reading, so a failed rebuild cannot resume
+from a checkpoint that no longer represents the stored history. Checkpoints are not persisted.
 
 | Observation | Counters | Evaluated state |
 | --- | --- | --- |
@@ -298,8 +310,9 @@ New events enter the map before delivery. `false` or a runtime exception leaves 
 removes them and records their IDs so replayed history cannot repeatedly deliver them in that process.
 There is no separate retry timer: a later check, including one for another service, triggers retry.
 
-All historical crossings are considered after a successful history read. This handles a read failure
-on the exact crossing check, including a service that recovers before its history becomes readable.
+Initial replay considers historical crossings; incremental reads consider every new crossing since
+the checkpoint. This handles a read failure on the exact crossing check, including a service that
+recovers before its history becomes readable.
 The observation is saved before presentation; failed saves stop that check's presentation/evaluation.
 
 `JsonObservationStore` implements both `ObservationStore` and `ObservationLookup`. It stores schema
@@ -307,10 +320,27 @@ version 1 at `<application-data>/observations/<observation-id>.json`, using shar
 All outcomes, original IDs, nanosecond timestamps, optional response times and messages survive restart.
 An identical repeated save is idempotent; conflicting contents for an existing ID are rejected.
 
-Writes use temporary files followed by atomic moves. Unsupported atomic moves fail. Corrupt or
-disappearing listed records fail history reads instead of silently shortening a threshold streak.
+Writes use temporary files followed by atomic moves. Unsupported atomic moves fail. The first history
+read validates existing JSON files and builds a service/timestamp/UUID index. The index is published
+only after a complete successful scan. Successful writes update an already loaded index. Later history
+reads open only the requested service's records inside the inclusive time range. Corrupt or disappearing
+selected records fail reads instead of silently shortening a threshold streak; a requested record whose
+service, timestamp or ID no longer matches the index also fails. There is no supported external writer
+or file editor while a store instance is open. The initial index build validates all services once.
 Lookup omits missing and out-of-scope IDs; malformed requested records raise `ObservationStoreException`.
 Returned collections are independent, unmodifiable snapshots. Calls on the shared store are synchronized.
+
+UC3 requests its clock-based evidence window through `findByServiceIdBetween`. UC4 recommendation
+assessment queries from incident opening to the current instant; resolution verification queries from
+verification start to that instant. Its existing verifier still excludes observations before a service's
+latest incident failure. The interface provides a filtering default for existing/fake stores; the JSON
+implementation overrides it with indexed range selection. Initial loading, policy changes and clock
+rollback can still require a full service replay.
+
+The storage policy remains non-destructive: time-range queries omit old records from the returned list
+but never delete them. Incident evidence remains available through scoped `findByIds`, including after
+restart. Automatic disk retention/compaction has not been implemented; a future cleanup policy must pin
+incident evidence and preserve enough information for threshold replay and pending-event recovery.
 
 The pending map and confirmed set are not persisted. On subsequent checks after restart, the evaluator
 reconstructs crossings from durable history and UC3 acknowledges previously processed failure IDs.
@@ -369,7 +399,7 @@ interactor, then returns their input boundaries together with UC3's investigatio
 `wireInvestigateIncident` uses the same observation store for history and lookup, and returns the
 `IncidentFailureConnector` passed into UC2. UC3 processes incident work on its shared serialized worker.
 `ObservationLookupReader` translates `ObservationStoreException` into UC3's `IncidentDataException`.
-UC4 reads service history through `ObservationStore` for its own verification window.
+UC4 reads bounded service history through `ObservationStore` for its own verification window.
 
 UC1's presenter output refreshes the saved-system list in the Monitor tab and upserts saved systems.
 `MonitoringController.reconcileServices` compares active service snapshots with the updated roster.
@@ -398,9 +428,13 @@ responsive and allowing the check's event submission to complete. Closing is ide
   maps it into domain observations. UC3's connector and lookup reader translate between use-case ports.
 - **Observer.** The view model uses `PropertyChangeSupport` to notify the view after presenter updates.
   The explicit failure listener is a synchronous acknowledgement boundary, with retry managed by UC2.
-- **Pure evaluation and stable event identity.** Replay is straightforward to test and recovers crossings
-  missed during transient read failures. Its cost grows with retained history; policy changes can also
-  change which historical observation qualifies as a crossing.
+- **Pure evaluation and stable event identity.** Initial replay and incremental appends use the same
+  threshold rules and deterministic IDs. Missed intervals are processed after transient read failures.
+  Full replay remains necessary after restart or threshold changes; policy changes can change which
+  historical observation qualifies as a crossing.
+- **Indexed reads with durable evidence.** A service/time index avoids repeated scans of unrelated
+  observations. Normal polling reads the checkpoint boundary and appended records. The tradeoffs are
+  index memory proportional to the stored records and a startup scan; disk files remain intact.
 - **Conservative serialization.** Synchronization protects evaluation and retry state. Together with a
   single scheduler thread, it preserves simple ordering but allows a slow service to delay other checks.
 
@@ -423,6 +457,9 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | `HttpHealthCheckerChecks` | Local HTTP success/failure, timeout and fixed-clock timestamps. |
 | `ObservationStoreChecks`, `ObservationLookupChecks` | In-memory history and scoped lookup contracts. |
 | `JsonObservationStoreChecks` | Restart round-trips, ordering, scoped snapshots, corruption, identity conflicts and concurrent access. |
+| `ObservationHistoryIndexChecks` | Inclusive ranges, service isolation, late writes, missing/corrupt selected records and old evidence lookup. |
+| `IncrementalMonitoringChecks` | Replay equivalence across 16 threshold pairs, failed reads, restarts, equal timestamps, policy changes and clock rollback. |
+| `ObservationHistoryPerformanceChecks` | Real-JSON three-service workloads at 270 and 5,400 records, warm range queries, incremental checks and old evidence after restart. |
 | `MonitoringSchedulerChecks` | Scheduling and cancellation behaviour. |
 | `MonitoringUiChecks` | Per-service display, configuration reconciliation, selection and EDT presentation. |
 | `HttpMonitoringWiringChecks` | Real local HTTP to UC3/JSON, cross-restart history and evidence, and shutdown during a check. |
@@ -449,10 +486,38 @@ following manual flows were also verified:
 - Close and reopen Sentinel using the same data directory. The Docker incident and its historical
   observation evidence remain readable.
 
+### Observation history performance (#19)
+
+Run the isolated workload with:
+
+```powershell
+java -cp "target/classes;target/test-classes;target/dependency/*" data_access.persistence.ObservationHistoryPerformanceChecks
+```
+
+The workload seeds three services at two-second intervals, queries the same inclusive 60-second window
+(31 observations), then measures UC2 checks including JSON saves and incremental evaluation. Each steady
+measurement reports the median and p95 of 90 samples after warm-up. It does not sleep for an hour or make
+HTTP/Docker requests. First index loading is measured separately; service replay and JVM warm-up are excluded
+from steady check timings. It also checks that the oldest evidence is readable by ID after reopening.
+
+Measured locally on Windows, November 29, 2026; milliseconds:
+
+| Simulated history | Initial records | First range read | Warm range median / p95 | UC2 check median / p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 3 minutes | 270 | 65.822 | 2.375 / 2.900 | 1.365 / 1.644 |
+| 1 hour | 5,400 | 610.640 | 1.518 / 2.042 | 1.181 / 1.441 |
+
+The larger dataset did not increase steady read/check time in this run. JVM warm-up and filesystem caching
+can make the second dataset faster; these results are a comparison, not a latency guarantee. Initial scan
+time still grows with stored data. This workload does not claim to validate deletion-based retention.
+
 ## Current limits
 
 - Global single-check serialization and one scheduler thread can delay unrelated services.
-- History is replayed in full and the JSON store scans its directory; retention/indexing are not implemented.
+- Initial index construction and service replay scale with retained history. Threshold changes and clock
+  rollback can trigger another full service replay; ordinary polling uses incremental evaluation.
+- The in-memory index and disk usage grow with stored records. Automatic disk retention is not implemented;
+  all original evidence files are retained. Long incident/verification windows can still return many records.
 - The shared store supports one application process, not concurrent processes writing the same directory.
 - Pending/confirmed delivery state is in memory, with history replay on later checks after restart.
 - The Monitor table shows results presented during the current process; it does not automatically hydrate
