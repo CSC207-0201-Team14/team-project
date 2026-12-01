@@ -12,16 +12,16 @@ from urllib.request import ProxyHandler, build_opener
 SERVICE_NAME = os.environ["SERVICE_NAME"]
 INVENTORY_URL = os.environ["INVENTORY_URL"] if SERVICE_NAME == "orders" else None
 DIRECT_HTTP = build_opener(ProxyHandler({}))
-INVENTORY_FAILED = Event()
+SERVICE_FAILED = Event()
 
 
 class HealthHandler(BaseHTTPRequestHandler):
     def do_POST(self):
-        if self.path != "/fail" or SERVICE_NAME != "inventory":
+        if self.path != "/fail":
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
-        INVENTORY_FAILED.set()
+        SERVICE_FAILED.set()
         self.send_json(HTTPStatus.OK, {"service": SERVICE_NAME, "status": "unhealthy"})
 
     def do_GET(self):
@@ -29,16 +29,17 @@ class HealthHandler(BaseHTTPRequestHandler):
             self.send_error(HTTPStatus.NOT_FOUND)
             return
 
-        healthy = not INVENTORY_FAILED.is_set()
+        healthy = not SERVICE_FAILED.is_set()
         result = {"service": SERVICE_NAME}
         if INVENTORY_URL is not None:
             try:
                 with DIRECT_HTTP.open(INVENTORY_URL, timeout=0.5) as response:
-                    healthy = 200 <= response.status < 300
+                    inventory_healthy = 200 <= response.status < 300
             except (OSError, HTTPException):
-                healthy = False
+                inventory_healthy = False
 
-            result["inventory"] = "available" if healthy else "unavailable"
+            result["inventory"] = "available" if inventory_healthy else "unavailable"
+            healthy = healthy and inventory_healthy
 
         result["status"] = "healthy" if healthy else "unhealthy"
         self.send_json(HTTPStatus.OK if healthy else HTTPStatus.SERVICE_UNAVAILABLE, result)

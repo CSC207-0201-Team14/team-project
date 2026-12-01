@@ -12,7 +12,7 @@ flowchart LR
 
 All three services run the same `python:3.12-alpine`-based image and publish `GET /health` on the host
 loopback interface. Each container has a Docker `HEALTHCHECK` every two seconds. Orders allows 500 ms for
-inventory to respond. Inventory accepts `POST /fail` and keeps that fault in memory until its process
+inventory to respond. Every service accepts `POST /fail` and keeps that fault in memory until its process
 restarts. No container has a restart policy, so only Sentinel's recovery brings a failed container back.
 
 ## 1. Build and start
@@ -48,10 +48,10 @@ same configuration:
 | Store Notices | HTTP `http://127.0.0.1:18082/health` | Independent; exercises the HTTP checker |
 
 Every service checks every 2 s with a 1 s timeout, and needs 2 failed checks to fail and 2 passing checks to
-recover. From `demo-system/`, copy the file into Sentinel's data directory before starting the app:
+recover. Close Sentinel and import the demo configuration into Sentinel's data directory from `demo-system/`:
 
-- PowerShell: `New-Item -ItemType Directory -Force "$HOME\.sentinel\systems" | Out-Null; Copy-Item sentinel\systems\*.json "$HOME\.sentinel\systems\"`
-- macOS or Linux: `mkdir -p ~/.sentinel/systems && cp sentinel/systems/*.json ~/.sentinel/systems/`
+- PowerShell: `.\import-demo-system.ps1` (supports `-DataDir <path>` and `-WhatIf`)
+- macOS or Linux: `sh ./import-demo-system.sh` (optional first argument overrides `~/.sentinel`)
 
 ## 3. Walk through UC1 to UC4
 
@@ -81,8 +81,22 @@ A failed service returns `503`.
 ## 4. Clean up
 
 Stop monitoring in Sentinel, then run `docker compose down` to remove the demo containers and network. The
-built image stays available for the next run. Remove `~/.sentinel/systems/5e17a9c0-4d2b-4c1e-9a10-0d3e5f000001.json`
-if you no longer want the demo system in Sentinel.
+built image stays available for the next run.
+
+To reset historical data (observations, incidents, and recovery records) while keeping saved system
+configurations, close Sentinel and run from `demo-system/`:
+
+- PowerShell: `.\clear-history.ps1` (supports `-DataDir <path>` and `-WhatIf`)
+- macOS or Linux: `sh ./clear-history.sh` (optional first argument overrides `~/.sentinel`)
+
+To remove all saved system configurations while keeping historical data, close Sentinel and run from
+`demo-system/`:
+
+- PowerShell: `.\clear-systems.ps1` (supports `-DataDir <path>` and `-WhatIf`)
+- macOS or Linux: `sh ./clear-systems.sh` (optional first argument overrides `~/.sentinel`)
+
+Or remove only `~/.sentinel/systems/5e17a9c0-4d2b-4c1e-9a10-0d3e5f000001.json` if you want to keep other
+systems in Sentinel.
 
 ## Test results
 
