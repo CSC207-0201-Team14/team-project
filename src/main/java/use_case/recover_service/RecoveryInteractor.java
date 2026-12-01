@@ -124,8 +124,8 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
         if (found.isEmpty()) {
             return done();
         }
-        // Surface unreadable history before sending a mutation to Docker.
-        records.findByIncidentId(incidentId);
+        IncidentRecoveryRecord history = records.findByIncidentId(incidentId)
+                .orElse(IncidentRecoveryRecord.empty(incidentId));
         Target target = found.get();
         Instant startedAt = clock.instant();
         executing.add(incidentId);
@@ -140,7 +140,8 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
             }
             if (error != null) {
                 Throwable failure = cause(error);
-                record(latest, startedAt, Optional.empty(), Optional.empty(), outcomeOf(failure),
+                record(history, attemptIds.get(), latest, startedAt, Optional.empty(), Optional.empty(),
+                        outcomeOf(failure, RecoveryAttempt.Outcome.FAILED),
                         "Could not inspect container " + latest.containerId + "; no operation was performed: "
                                 + failure.getMessage());
                 return done();
@@ -156,7 +157,7 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
                 showPreview(latest, state, targetHealth);
                 return done();
             }
-            return operate(latest, state, operation, startedAt);
+            return operate(history, latest, state, operation, startedAt);
         }, incidentWorker).thenCompose(Function.identity())
                 .whenCompleteAsync((ignored, failure) -> executing.remove(incidentId), incidentWorker);
     }
@@ -165,19 +166,34 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
         return CompletableFuture.supplyAsync(() -> containerStates.inspect(target.containerId), dockerWorker);
     }
 
-    private CompletableFuture<Void> operate(Target target, ContainerState state, RecoveryOperation operation,
-                                            Instant startedAt) {
+    private CompletableFuture<Void> operate(IncidentRecoveryRecord history, Target target, ContainerState state,
+                                            RecoveryOperation operation, Instant startedAt) {
         String identity = state.getContainerIdentity().orElseThrow();
         String description = describe(operation, identity, state);
+        UUID attemptId = attemptIds.get();
+        RecoveryAttempt intent = new RecoveryAttempt(attemptId, target.action.getId(), startedAt, null,
+                RecoveryAttempt.Outcome.UNKNOWN, description + " was confirmed. Outcome unknown. Check the service before retrying.");
+        try {
+            records.save(history.recordAttempt(intent));
+        } catch (IncidentDataException | IllegalArgumentException exception) {
+            output.presentError("No Docker operation was sent. The confirmed attempt could not be recorded: "
+                    + exception.getMessage());
+            return done();
+        }
         return CompletableFuture.runAsync(() -> run(operation, identity), dockerWorker)
                 .handleAsync((ignored, error) -> {
                     Throwable failure = error == null ? null : cause(error);
-                    RecoveryAttempt.Outcome outcome = failure == null ? RecoveryAttempt.Outcome.SUCCEEDED
-                            : outcomeOf(failure);
-                    String message = failure == null ? description + " succeeded."
-                            : description + " failed. " + failure.getMessage();
-                    boolean saved = record(target, startedAt, Optional.of(state), Optional.of(operation), outcome,
-                            message);
+                    RecoveryAttempt.Outcome outcome = RecoveryAttempt.Outcome.SUCCEEDED;
+                    String message = description + " succeeded.";
+                    if (failure != null) {
+                        outcome = outcomeOf(failure, RecoveryAttempt.Outcome.UNKNOWN);
+                        String result = outcome == RecoveryAttempt.Outcome.UNKNOWN ? " has an unknown outcome. " : " failed. ";
+                        message = description + result + failure.getMessage();
+                    }
+                    // Recovery writes for this incident are excluded until this command finishes.
+                    // Use the same history and ID so the atomic save replaces the intent in place.
+                    boolean saved = record(history, attemptId, target, startedAt, Optional.of(state),
+                            Optional.of(operation), outcome, message);
                     if (saved && failure == null) {
                         verify(target.incident.getId());
                     }
@@ -325,19 +341,17 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
     }
 
     /** Saves the attempt and presents it. Returns false if the attempt could not be saved. */
-    private boolean record(Target target, Instant startedAt, Optional<ContainerState> state,
-                           Optional<RecoveryOperation> operation, RecoveryAttempt.Outcome outcome, String message) {
+    private boolean record(IncidentRecoveryRecord history, UUID attemptId, Target target, Instant startedAt,
+                           Optional<ContainerState> state, Optional<RecoveryOperation> operation,
+                           RecoveryAttempt.Outcome outcome, String message) {
         Instant completedAt = clock.instant();
         if (completedAt.isBefore(startedAt)) {
             completedAt = startedAt;
         }
-        RecoveryAttempt attempt = new RecoveryAttempt(attemptIds.get(), target.action.getId(), startedAt,
+        RecoveryAttempt attempt = new RecoveryAttempt(attemptId, target.action.getId(), startedAt,
                 completedAt, outcome, message);
         try {
-            IncidentRecoveryRecord record = records.findByIncidentId(target.incident.getId())
-                    .orElse(IncidentRecoveryRecord.empty(target.incident.getId()))
-                    .recordAttempt(attempt);
-            records.save(record);
+            records.save(history.recordAttempt(attempt));
         } catch (IncidentDataException | IllegalArgumentException exception) {
             output.presentError("The recovery attempt (" + outcome + ": " + message
                     + ") could not be recorded: " + exception.getMessage());
@@ -412,11 +426,18 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
         }
     }
 
-    private static RecoveryAttempt.Outcome outcomeOf(Throwable exception) {
-        return exception instanceof ContainerAccessException
-                && ((ContainerAccessException) exception).getKind() == ContainerAccessException.Kind.PERMISSION_DENIED
-                ? RecoveryAttempt.Outcome.PERMISSION_DENIED
-                : RecoveryAttempt.Outcome.FAILED;
+    private static RecoveryAttempt.Outcome outcomeOf(Throwable exception, RecoveryAttempt.Outcome unexpected) {
+        if (!(exception instanceof ContainerAccessException)) {
+            return unexpected;
+        }
+        switch (((ContainerAccessException) exception).getKind()) {
+            case UNKNOWN_OUTCOME:
+                return RecoveryAttempt.Outcome.UNKNOWN;
+            case PERMISSION_DENIED:
+                return RecoveryAttempt.Outcome.PERMISSION_DENIED;
+            default:
+                return RecoveryAttempt.Outcome.FAILED;
+        }
     }
 
     private static String describe(RecoveryOperation operation, String containerId, ContainerState state) {

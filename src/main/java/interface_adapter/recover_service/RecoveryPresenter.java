@@ -8,6 +8,8 @@ import use_case.recover_service.RecoveryPreview;
 import use_case.recover_service.ResolutionResult;
 import use_case.recover_service.VerificationResult;
 
+import java.util.Locale;
+
 /** Formats recovery output for the shared view model. */
 public final class RecoveryPresenter implements RecoveryOutputBoundary {
     private final RecoveryViewModel model;
@@ -23,6 +25,9 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         model.append(current.getDecision().getExplanation());
         current.getManualSteps().forEach(model::append);
         if (current.getDecision().isSupported()) {
+            String operation = current.getDecision().getOperation().orElseThrow().name().toLowerCase(Locale.ROOT);
+            model.append("Click Confirm operation to " + operation + " the container."
+                    + " Verification starts automatically when the operation succeeds.");
             model.setPendingPreview(current);
         }
     }
@@ -36,6 +41,7 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
     public void presentManualSteps(ManualRecoveryGuidance guidance) {
         model.append(guidance.getReason());
         guidance.getNextSteps().forEach(model::append);
+        model.append("After fixing the service yourself, click I applied a manual fix.");
     }
 
     @Override
@@ -44,6 +50,9 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         result.getRemainingServices().forEach(service -> model.append("Service " + service.getServiceName()
                 + " — " + service.getConsecutivePasses() + "/" + service.getRequiredPasses()
                 + " passing checks. " + service.getExplanation()));
+        if (result.getStatus() == VerificationResult.Status.PENDING) {
+            model.append("Keep monitoring active. When more checks arrive, click Check recovery progress.");
+        }
     }
 
     @Override
@@ -56,7 +65,8 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         if (record.getAttempts().isEmpty()) {
             model.append("No Docker recovery attempts recorded.");
         }
-        record.getAttempts().forEach(attempt -> model.append(attempt.getCompletedAt() + " — " + attempt.getMessage()));
+        record.getAttempts().forEach(attempt -> model.append(attempt.getCompletedAt().orElse(attempt.getStartedAt())
+                + " — " + attempt.getMessage()));
         record.getVerificationStartedAt().ifPresent(start -> model.append("Verification started " + start));
     }
 

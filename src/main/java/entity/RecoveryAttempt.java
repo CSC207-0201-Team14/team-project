@@ -2,6 +2,7 @@ package entity;
 
 import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 public final class RecoveryAttempt {
@@ -17,15 +18,18 @@ public final class RecoveryAttempt {
         this.id = Objects.requireNonNull(id, "id");
         this.actionId = Objects.requireNonNull(actionId, "actionId");
         this.startedAt = Objects.requireNonNull(startedAt, "startedAt");
-        this.completedAt = Objects.requireNonNull(completedAt, "completedAt");
+        this.completedAt = completedAt;
         this.outcome = Objects.requireNonNull(outcome, "outcome");
         this.message = Objects.requireNonNull(message, "message");
-        if (completedAt.isBefore(startedAt)) {
+        if (completedAt == null && outcome != Outcome.UNKNOWN) {
+            throw new IllegalArgumentException("An attempt without a recorded result must have an unknown outcome");
+        }
+        if (completedAt != null && completedAt.isBefore(startedAt)) {
             throw new IllegalArgumentException("An attempt cannot complete before it starts");
         }
     }
 
-    public enum Outcome { SUCCEEDED, FAILED, PERMISSION_DENIED }
+    public enum Outcome { SUCCEEDED, FAILED, PERMISSION_DENIED, UNKNOWN }
 
     public UUID getId() {
         return id;
@@ -39,8 +43,8 @@ public final class RecoveryAttempt {
         return startedAt;
     }
 
-    public Instant getCompletedAt() {
-        return completedAt;
+    public Optional<Instant> getCompletedAt() {
+        return Optional.ofNullable(completedAt);
     }
 
     public Outcome getOutcome() {

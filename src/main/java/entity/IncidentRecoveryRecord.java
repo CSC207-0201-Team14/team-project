@@ -45,7 +45,7 @@ public final class IncidentRecoveryRecord {
         updated.add(attempt);
         Instant window = verificationStartedAt;
         if (attempt.getOutcome() == RecoveryAttempt.Outcome.SUCCEEDED) {
-            window = advanceWindow(attempt.getCompletedAt());
+            window = advanceWindow(attempt.getCompletedAt().orElseThrow());
         }
         return new IncidentRecoveryRecord(incidentId, updated, window);
     }

@@ -26,6 +26,8 @@ public final class JsonRecoveryRecordRepositoryChecks {
                     outcome, "Result " + outcome));
         }
         Instant manualStart = start.plusSeconds(90);
+        record = record.recordAttempt(new RecoveryAttempt(UUID.randomUUID(), action, manualStart, null,
+                RecoveryAttempt.Outcome.UNKNOWN, "Confirmed restart. Outcome unknown."));
         repository.save(record.beginManualVerification(manualStart));
         Path file = directory.resolve(incident + ".json");
         String saved = Files.readString(file);

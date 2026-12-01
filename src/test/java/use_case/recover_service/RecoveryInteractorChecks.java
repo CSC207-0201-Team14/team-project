@@ -71,6 +71,7 @@ public final class RecoveryInteractorChecks {
         failingTargetIsStillRestarted();
         unreadableObservationsRunNoOperation();
         asynchronousRecoveryPreservesIncidentUpdates();
+        interruptedResultSurvivesRestart();
         persistedRecoverySurvivesRestart();
         System.out.println("UC4 recovery interactor checks passed");
     }
@@ -226,8 +227,17 @@ public final class RecoveryInteractorChecks {
         Fixture unexpected = new Fixture();
         unexpected.containers.unexpectedFailure = new IllegalStateException("unexpected");
         unexpected.confirm();
-        check(only(unexpected.output.attempts).getAttempt().getOutcome() == RecoveryAttempt.Outcome.FAILED,
-                "An unexpected gateway exception is recorded as a failure rather than crashing");
+        check(only(unexpected.output.attempts).getAttempt().getOutcome() == RecoveryAttempt.Outcome.UNKNOWN,
+                "An unexpected exception during dispatch cannot establish the outcome");
+
+        Fixture timeout = new Fixture();
+        timeout.containers.operationFailure = new ContainerAccessException(
+                ContainerAccessException.Kind.UNKNOWN_OUTCOME, "Timed out waiting for Docker");
+        timeout.confirm();
+        IncidentRecoveryRecord uncertain = timeout.records.stored.get(timeout.incident.getId());
+        check(only(uncertain.getAttempts()).getOutcome() == RecoveryAttempt.Outcome.UNKNOWN
+                        && uncertain.getVerificationStartedAt().isEmpty() && timeout.containers.operations.size() == 1,
+                "A lost response is recorded as unknown without automatic retry or verification");
     }
 
     private static void unavailableEngineIsRecordedWithoutOperation() {
@@ -307,11 +317,18 @@ public final class RecoveryInteractorChecks {
         Fixture saving = new Fixture();
         saving.records.failure = new IncidentDataException("disk full");
         saving.confirm();
-        check(saving.containers.operations.size() == 1 && saving.output.errors.size() == 1
-                && saving.output.errors.get(0).contains("could not be recorded")
-                && saving.output.errors.get(0).contains("SUCCEEDED"),
-                "If the attempt cannot be saved, the developer still learns what ran");
+        check(saving.containers.operations.isEmpty() && only(saving.output.errors).contains("No Docker operation was sent"),
+                "If the intent cannot be saved, the command is never dispatched");
         check(saving.output.verifications.isEmpty(), "Verification does not start without a saved window");
+
+        Fixture interrupted = new Fixture();
+        interrupted.records.failResultWrite = true;
+        interrupted.confirm();
+        RecoveryAttempt intent = only(interrupted.records.stored.get(interrupted.incident.getId()).getAttempts());
+        check(intent.getOutcome() == RecoveryAttempt.Outcome.UNKNOWN && intent.getCompletedAt().isEmpty()
+                        && interrupted.containers.operations.size() == 1 && interrupted.output.verifications.isEmpty()
+                        && only(interrupted.output.errors).contains("SUCCEEDED"),
+                "A failed result write preserves the intent and surfaces the observed outcome without replay");
 
         Fixture observing = new Fixture();
         observing.confirm();
@@ -447,13 +464,45 @@ public final class RecoveryInteractorChecks {
         Incident updated = f.storedIncident().updateAssessment(Set.of(), List.of());
         incidentTasks.add(() -> f.incidents.save(updated));
         drain(incidentTasks);
-        check(f.storedIncident() == updated && f.records.stored.isEmpty(),
-                "An incident update can finish while Docker work is outstanding");
+        RecoveryAttempt intent = only(f.records.stored.get(updated.getId()).getAttempts());
+        check(f.storedIncident() == updated && intent.getOutcome() == RecoveryAttempt.Outcome.UNKNOWN
+                        && intent.getCompletedAt().isEmpty() && f.containers.operations.isEmpty(),
+                "The approved intent is saved before Docker runs and incident updates can still finish");
         drain(dockerTasks);
         drain(incidentTasks);
         check(execution.toCompletableFuture().isDone() && f.storedIncident() == updated
-                        && f.records.stored.get(updated.getId()).getAttempts().size() == 1,
+                        && only(f.records.stored.get(updated.getId()).getAttempts()).getId().equals(intent.getId()),
                 "The completion waits for recording and preserves the latest incident");
+    }
+
+    private static void interruptedResultSurvivesRestart() throws Exception {
+        Fixture f = new Fixture();
+        Path directory = Files.createTempDirectory("sentinel-interrupted-attempt");
+        Queue<Runnable> incidentTasks = new ArrayDeque<>();
+        Queue<Runnable> dockerTasks = new ArrayDeque<>();
+        UUID id = f.incident.getId();
+        RecoveryInteractor first = f.interactor(f.incidents, new JsonRecoveryRecordRepository(directory),
+                incidentTasks::add, dockerTasks::add);
+        first.previewRecovery(id, f.dbAction().getId());
+        drain(incidentTasks);
+        drain(dockerTasks);
+        drain(incidentTasks);
+        RecoveryRequest approved = new RecoveryRequest(only(f.output.previews));
+        first.executeRecovery(approved);
+        drain(incidentTasks);
+        drain(dockerTasks);   // Inspect the target again.
+        drain(incidentTasks); // Persist intent and dispatch.
+        drain(dockerTasks);   // Run the command, then abandon the queued result write as if the app exited.
+
+        JsonRecoveryRecordRepository reopened = new JsonRecoveryRecordRepository(directory);
+        RecoveryAttempt attempt = only(reopened.findByIncidentId(id).orElseThrow().getAttempts());
+        check(attempt.getOutcome() == RecoveryAttempt.Outcome.UNKNOWN && attempt.getCompletedAt().isEmpty()
+                        && attempt.getMessage().contains("db-container"), "Reopened history identifies the interrupted operation");
+        RecoveryInteractor next = f.interactor(f.incidents, reopened, Runnable::run, Runnable::run);
+        next.loadHistory(id);
+        next.executeRecovery(approved);
+        check(f.containers.operations.size() == 1 && only(f.output.errors).contains("current recovery preview"),
+                "Restart and a stale confirmation cannot replay the command");
     }
 
     private static void persistedRecoverySurvivesRestart() throws Exception {
@@ -660,6 +709,7 @@ public final class RecoveryInteractorChecks {
     }
 
     private static final class FakeRecords implements RecoveryRecordRepository {
+        boolean failResultWrite;
         final Map<UUID, IncidentRecoveryRecord> stored = new HashMap<>();
         IncidentDataException failure;
 
@@ -670,6 +720,9 @@ public final class RecoveryInteractorChecks {
 
         @Override
         public void save(IncidentRecoveryRecord record) {
+            if (failResultWrite && record.getAttempts().stream().anyMatch(attempt -> attempt.getCompletedAt().isPresent())) {
+                throw new IncidentDataException("disk full");
+            }
             if (failure != null) {
                 throw failure;
             }

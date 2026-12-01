@@ -7,6 +7,8 @@ public final class ContainerAccessException extends RuntimeException {
     public enum Kind {
         /** The container engine could not be reached or answered unexpectedly. */
         UNAVAILABLE,
+        /** A mutation was submitted but its outcome could not be determined. */
+        UNKNOWN_OUTCOME,
         /** The engine refused the request for lack of permission. */
         PERMISSION_DENIED,
         /** The engine was reached but the operation did not succeed. */

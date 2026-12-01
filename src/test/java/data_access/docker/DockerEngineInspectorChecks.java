@@ -133,7 +133,7 @@ public final class DockerEngineInspectorChecks {
             DockerRecoveryGateway fast = new DockerRecoveryGateway(inspector, transports, Duration.ofMillis(150));
             // Let the single HTTP handler finish the preceding intentionally slow GET.
             Thread.sleep(500);
-            String result = expectRecoveryFailure(() -> fast.restart("fake-id"), Kind.UNAVAILABLE);
+            String result = expectRecoveryFailure(() -> fast.restart("fake-id"), Kind.UNKNOWN_OUTCOME);
             require(result.contains("uncertain") && posts.get() == before + 1,
                     "A timed-out Docker mutation is sent once and reports uncertainty");
         } finally {
