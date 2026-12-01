@@ -8,6 +8,8 @@ import use_case.recover_service.RecoveryPreview;
 import use_case.recover_service.ResolutionResult;
 import use_case.recover_service.VerificationResult;
 
+import java.util.Locale;
+
 /** Formats recovery output for the shared view model. */
 public final class RecoveryPresenter implements RecoveryOutputBoundary {
     private final RecoveryViewModel model;
@@ -23,8 +25,9 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         model.append(current.getDecision().getExplanation());
         current.getManualSteps().forEach(model::append);
         if (current.getDecision().isSupported()) {
-            model.append("Click Confirm operation to run " + current.getDecision().getOperation().orElseThrow()
-                    + ". Verification starts automatically when the operation succeeds.");
+            String operation = current.getDecision().getOperation().orElseThrow().name().toLowerCase(Locale.ROOT);
+            model.append("Click Confirm operation to " + operation + " the container."
+                    + " Verification starts automatically when the operation succeeds.");
             model.setPendingPreview(current);
         }
     }

@@ -58,6 +58,8 @@ public final class RecoveryUiChecks {
         pending.work.complete(null);
         SwingUtilities.invokeAndWait(() -> {
             RecoveryPanel recovery = panel.get();
+            require(recoveryModel.text().contains("Click Confirm operation to start the container."),
+                    "The confirmation prompt names the operation in readable words, not as an enum constant");
             require(!button(recovery, "Confirm operation").isEnabled(),
                     "A late preview cannot enable confirmation for a different selection");
             require(button(recovery, "I applied a manual fix").isEnabled(),
