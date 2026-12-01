@@ -360,8 +360,8 @@ or manual guidance. A failed history write reports the command outcome alongside
 
 ### Verify and resolve
 
-Verification runs after a successful attempt is saved and whenever the developer clicks **Verify recovery**.
-**Begin manual verification** saves a new verification start after a manual fix and evaluates progress immediately.
+Verification runs after a successful attempt is saved and whenever the developer clicks **Check recovery progress**.
+**I applied a manual fix** saves a new verification start after a manual fix and evaluates progress immediately.
 UC2 continues recording checks in the meantime.
 
 ```mermaid

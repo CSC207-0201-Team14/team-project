@@ -244,8 +244,8 @@ If Docker or configuration reports a changed target or operation, Sentinel offer
 confirmation. Recommendations refresh with incident details and omit services whose recent checks meet
 their recovery threshold.
 
-Keep monitoring the affected services, then click **Verify recovery** to evaluate the fresh checks.
-After an external fix, click **Begin manual verification** before collecting fresh checks.
+Keep monitoring the affected services, then click **Check recovery progress** to evaluate the fresh checks.
+After an external fix, click **I applied a manual fix** before collecting fresh checks.
 **Recovery history** shows the recorded attempts and verification start, including after restart.
 Sentinel stores its local data in `~/.sentinel` and recovery records in `~/.sentinel/recovery`.
 

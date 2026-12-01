@@ -23,8 +23,8 @@ final class RecoveryPanel extends JPanel {
     private final JComboBox<RecoveryChoice> recommendations = new JComboBox<>();
     private final JButton previewButton = new JButton("Preview");
     private final JButton confirmButton = new JButton("Confirm operation");
-    private final JButton manualButton = new JButton("Begin manual verification");
-    private final JButton verifyButton = new JButton("Verify recovery");
+    private final JButton manualButton = new JButton("I applied a manual fix");
+    private final JButton verifyButton = new JButton("Check recovery progress");
     private final JButton historyButton = new JButton("Recovery history");
     private final JTextArea result = messageArea();
     private final JTextArea note = messageArea();
@@ -49,13 +49,15 @@ final class RecoveryPanel extends JPanel {
         JPanel execution = new JPanel(new FlowLayout(FlowLayout.LEADING));
         execution.add(previewButton);
         execution.add(confirmButton);
+        execution.add(manualButton);
         add(execution);
         JPanel verification = new JPanel(new FlowLayout(FlowLayout.LEADING));
-        verification.add(manualButton);
         verification.add(verifyButton);
         verification.add(historyButton);
         add(verification);
         add(result);
+        manualButton.setToolTipText("Start counting fresh checks from now for a fix you made outside Sentinel.");
+        verifyButton.setToolTipText("Review monitoring results collected since the last recovery action or manual fix.");
         updateButtons();
 
         recommendations.addActionListener(event -> {

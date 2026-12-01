@@ -23,6 +23,8 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         model.append(current.getDecision().getExplanation());
         current.getManualSteps().forEach(model::append);
         if (current.getDecision().isSupported()) {
+            model.append("Click Confirm operation to run " + current.getDecision().getOperation().orElseThrow()
+                    + ". Verification starts automatically when the operation succeeds.");
             model.setPendingPreview(current);
         }
     }
@@ -36,6 +38,7 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
     public void presentManualSteps(ManualRecoveryGuidance guidance) {
         model.append(guidance.getReason());
         guidance.getNextSteps().forEach(model::append);
+        model.append("After fixing the service yourself, click I applied a manual fix.");
     }
 
     @Override
@@ -44,6 +47,9 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         result.getRemainingServices().forEach(service -> model.append("Service " + service.getServiceName()
                 + " — " + service.getConsecutivePasses() + "/" + service.getRequiredPasses()
                 + " passing checks. " + service.getExplanation()));
+        if (result.getStatus() == VerificationResult.Status.PENDING) {
+            model.append("Keep monitoring active. When more checks arrive, click Check recovery progress.");
+        }
     }
 
     @Override

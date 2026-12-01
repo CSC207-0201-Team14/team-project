@@ -60,7 +60,7 @@ public final class RecoveryUiChecks {
             RecoveryPanel recovery = panel.get();
             require(!button(recovery, "Confirm operation").isEnabled(),
                     "A late preview cannot enable confirmation for a different selection");
-            require(button(recovery, "Begin manual verification").isEnabled(),
+            require(button(recovery, "I applied a manual fix").isEnabled(),
                     "Manual verification stays available without a Docker recommendation");
 
             pending.work = new CompletableFuture<>();
@@ -84,6 +84,8 @@ public final class RecoveryUiChecks {
         pending.work.complete(null);
         SwingUtilities.invokeAndWait(() -> {
             require(deliveredOnEdt.get(), "The view model publishes on the EDT");
+            require(recoveryModel.text().contains("click Check recovery progress"),
+                    "Pending verification points to the progress button");
             require(recoveryModel.text().contains("Service Database") && recoveryModel.preview() == null,
                     "Verification names the service and clears the previous preview");
         });
