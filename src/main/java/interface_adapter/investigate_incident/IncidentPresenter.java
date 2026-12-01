@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Executor;
@@ -92,7 +93,8 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
         return new IncidentDetailsState(incident.getId(), "Incident affecting " + failing,
                 statusName(incident.getStatus()), timeline(incident),
                 suspectedCause(incident, names), recordedFailures(incident, names), evidence(details, names),
-                potentialImpact(incident, names), nextSteps(incident), actions, recommendationNote(actions),
+                potentialImpact(incident, names), nextSteps(incident), actions,
+                recommendationNote(actions, details.getRecommendationsUnavailableReason()),
                 history(incident));
     }
 
@@ -149,9 +151,14 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
         }
         int missing = details.getMissingObservationIds().size();
         if (missing > 0) {
-            lines.add("Unavailable: " + missing + " referenced check result" + (missing == 1 ? " is" : "s are")
-                    + " no longer in monitoring history, so " + (missing == 1 ? "it is" : "they are")
-                    + " not shown.");
+            String results = missing + " referenced check result" + (missing == 1 ? "" : "s");
+            lines.add(details.getEvidenceUnavailableReason()
+                    .map(reason -> "Unavailable: monitoring history could not be read, so " + results
+                            + (missing == 1 ? " is" : " are") + " not shown. " + sentence(reason)
+                            + " Click Refresh to retry.")
+                    .orElse("Unavailable: " + results + (missing == 1 ? " is" : " are")
+                            + " no longer in monitoring history, so " + (missing == 1 ? "it is" : "they are")
+                            + " not shown."));
         }
         return lines.isEmpty() ? NONE : String.join("\n", lines);
     }
@@ -182,7 +189,13 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
     }
 
     /** Extension 5a: with no supported action, only the manual next steps apply. */
-    private static String recommendationNote(List<IncidentDetailsState.RecoveryChoice> actions) {
+    private static String recommendationNote(List<IncidentDetailsState.RecoveryChoice> actions,
+                                             Optional<String> unavailableReason) {
+        if (unavailableReason.isPresent()) {
+            return "Recovery recommendations are unavailable because monitoring history could not be read: "
+                    + sentence(unavailableReason.get())
+                    + " Follow the manual next steps above, or click Refresh to retry.";
+        }
         return actions.isEmpty()
                 ? "No recovery action is supported for this incident. Follow the manual next steps above."
                 : "Recovery is a suggestion. It runs only after you review and confirm it.";
@@ -215,6 +228,13 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
             default:
                 return "could not be checked";
         }
+    }
+
+    /** Ends a storage error message with a full stop so the retry hint reads as its own sentence. */
+    private static String sentence(String text) {
+        String trimmed = text.strip();
+        return trimmed.isEmpty() || trimmed.endsWith(".") || trimmed.endsWith("!") || trimmed.endsWith("?")
+                ? trimmed : trimmed + ".";
     }
 
     /** Configured name, or a short ID for a service that is no longer configured. */

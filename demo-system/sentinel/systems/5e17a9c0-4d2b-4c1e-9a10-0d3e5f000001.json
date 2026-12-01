@@ -1,0 +1,44 @@
+{
+  "id": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000001",
+  "name": "Store demo",
+  "description": "Docker Compose demo: orders requires inventory; notices is independent.",
+  "services": [
+    {
+      "id": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000011",
+      "name": "Inventory",
+      "method": "DOCKER",
+      "target": "sentinel-demo-inventory",
+      "interval": "PT2S",
+      "timeout": "PT1S",
+      "failureThreshold": 2,
+      "recoveryThreshold": 2
+    },
+    {
+      "id": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000012",
+      "name": "Orders API",
+      "method": "DOCKER",
+      "target": "sentinel-demo-orders",
+      "interval": "PT2S",
+      "timeout": "PT1S",
+      "failureThreshold": 2,
+      "recoveryThreshold": 2
+    },
+    {
+      "id": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000013",
+      "name": "Store Notices",
+      "method": "HTTP",
+      "target": "http://127.0.0.1:18082/health",
+      "interval": "PT2S",
+      "timeout": "PT1S",
+      "failureThreshold": 2,
+      "recoveryThreshold": 2
+    }
+  ],
+  "dependencies": [
+    {
+      "id": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000021",
+      "dependentServiceId": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000012",
+      "requiredServiceId": "5e17a9c0-4d2b-4c1e-9a10-0d3e5f000011"
+    }
+  ]
+}

@@ -274,3 +274,4 @@ For UC4, use the same classpath with `use_case.recover_service.RecoveryInteracto
 - [UC2: Monitor Service Health — Architecture](docs/uc2-service-health-monitoring.md)
 - [UC3: Investigate an Incident — Architecture](docs/uc3-investigate-incident.md)
 - [UC4: Recover a Service and Verify Resolution — Architecture](docs/uc4-recover-service.md)
+- [Demo system: a Docker Compose store for testing UC1–UC4 end to end](demo-system/README.md)

@@ -38,6 +38,7 @@ public final class IncidentPresenterChecks {
         new IncidentPresenterChecks().keepsUseCaseOrderWithNames();
         new IncidentPresenterChecks().statesUnknownCauseAndManualGuidance();
         new IncidentPresenterChecks().labelsSuspectedCauseAndEvidence();
+        new IncidentPresenterChecks().explainsUnreadableMonitoringHistory();
         System.out.println("UC3 incident presenter checks passed");
     }
 
@@ -134,6 +135,28 @@ public final class IncidentPresenterChecks {
                         && state.getRecommendationNote().contains("only after you review and confirm"),
                 "Recommendations are suggestions that need confirmation");
         check(state.getHistory().startsWith("1 earlier finding is kept"), "Superseded findings stay in history");
+    }
+
+    private void explainsUnreadableMonitoringHistory() {
+        FailureEvent apiFailure = failure(api, at(10));
+        UUID lost = UUID.randomUUID();
+        DiagnosticFinding observed = new DiagnosticFinding(UUID.randomUUID(), "observed-failure", api, at(11),
+                Optional.empty(), List.of(apiFailure.getEvidence().get(0).getId(), lost), List.of(), "API failed.",
+                List.of("Inspect the API logs."));
+        Incident incident = Incident.open(UUID.randomUUID(), systemId, at(10), apiFailure)
+                .updateAssessment(Set.of(), List.of(observed));
+        presenter.presentDetails(new IncidentDetails(incident, Map.of(), Set.of(lost), List.of(), names,
+                Optional.of("Observation history is locked"), Optional.of("Disk unreadable.")));
+        runUi();
+        IncidentDetailsState state = viewModel.getDetails().orElseThrow();
+        check(state.getEvidence().contains("Unavailable: monitoring history could not be read, so 1 referenced "
+                        + "check result is not shown. Observation history is locked. Click Refresh to retry."),
+                "Evidence explains that history could not be read, not that it expired, and how to retry");
+        check(state.getRecoveryChoices().isEmpty() && state.getRecommendationNote().equals(
+                        "Recovery recommendations are unavailable because monitoring history could not be read: "
+                                + "Disk unreadable. Follow the manual next steps above, or click Refresh to retry."),
+                "The recommendation note does not claim that no recovery action is supported, and points to Refresh");
+        check(state.getNextSteps().equals("• Inspect the API logs."), "Manual next steps are still shown");
     }
 
     private void runUi() {

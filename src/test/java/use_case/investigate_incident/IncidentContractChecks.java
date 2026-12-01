@@ -32,6 +32,7 @@ public final class IncidentContractChecks {
         opensDetailsWithCurrentServiceNames();
         listsSystemHistoryWithoutStartingInvestigation();
         reportsMissingDataAndAccessFailures();
+        opensDetailsWhenMonitoringHistoryIsUnreadable();
         System.out.println("UC3 contract checks passed");
     }
 
@@ -142,6 +143,43 @@ public final class IncidentContractChecks {
         check(fixture.output.summaries.size() == expected.size()
                 && fixture.output.summaries.get(0).getServiceNames().isEmpty() && fixture.output.error == null,
                 "History remains listable without names when the configuration is missing");
+    }
+
+    /** Monitoring history feeds evidence and recommendations; losing it must not hide the incident itself. */
+    private static void opensDetailsWhenMonitoringHistoryIsUnreadable() {
+        Fixture fixture = new Fixture();
+        InMemoryIncidentRepository repository = new InMemoryIncidentRepository();
+        repository.save(fixture.assessed);
+        IncidentInputBoundary boundary = new IncidentInteractor(id -> Optional.of(fixture.configuration),
+                (services, ids) -> {
+                    throw new IncidentDataException("Observation history is locked");
+                }, repository, (input, configuration, unresolved) -> fixture.assessed,
+                (incident, configuration) -> {
+                    throw new IncidentDataException("Observations could not be read: disk unreadable");
+                }, CLOCK, fixture.output);
+        boundary.openIncident(fixture.assessed.getId());
+        IncidentDetails details = fixture.output.details;
+        check(details != null && fixture.output.errors.isEmpty(),
+                "Unreadable monitoring history still presents the incident without an error");
+        check(details.getIncident().getStatus() == Incident.Status.INVESTIGATING
+                        && repository.findById(fixture.assessed.getId()).orElseThrow().getStatus()
+                        == Incident.Status.INVESTIGATING,
+                "Opening still starts the investigation");
+        check(details.getObservations().containsKey(fixture.failed.getId())
+                        && details.getMissingObservationIds().equals(Set.of(fixture.passed.getId()))
+                        && details.getEvidenceUnavailableReason().equals(Optional.of("Observation history is locked")),
+                "Failure evidence is kept and the evidence that could not be loaded says why");
+        check(details.getRecommendedActions().isEmpty() && details.getRecommendationsUnavailableReason()
+                        .equals(Optional.of("Observations could not be read: disk unreadable")),
+                "Recommendations are empty and marked unavailable rather than unsupported");
+
+        IncidentInputBoundary healthy = new IncidentInteractor(id -> Optional.of(fixture.configuration),
+                (services, ids) -> Map.of(), repository, (input, configuration, unresolved) -> fixture.assessed,
+                new RecoveryRecommendationProvider(), CLOCK, fixture.output);
+        healthy.openIncident(fixture.assessed.getId());
+        check(fixture.output.details.getEvidenceUnavailableReason().isEmpty()
+                        && fixture.output.details.getRecommendationsUnavailableReason().isEmpty(),
+                "Readable history reports nothing unavailable");
     }
 
     private static void reportsMissingDataAndAccessFailures() {

@@ -145,12 +145,12 @@ public final class Sentinel implements AutoCloseable {
     }
 
     /**
-     * UC1 stays the source of the system list: its presenter output also refreshes the incident panel's
-     * system picker, so UC3 does not need its own query for configured systems.
+     * Shares saved configuration with the Configure, Monitor and Incidents & Recovery panels.
+     * Monitor receives complete systems and Incidents receives their IDs and display names.
      */
-    private static ConfigurationPresenter.View sharedSystemList(ConfigurationView configurationView,
-                                                                IncidentView incidentView,
-                                                                MonitoringView monitoringView) {
+    static ConfigurationPresenter.View sharedSystemList(ConfigurationView configurationView,
+                                                       IncidentView incidentView,
+                                                       MonitoringView monitoringView) {
         return new ConfigurationPresenter.View() {
             @Override
             public void showSystems(List<MonitoredSystem> systems, List<String> skippedFiles) {
