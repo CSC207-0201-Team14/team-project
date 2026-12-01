@@ -62,7 +62,8 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
         if (record.getAttempts().isEmpty()) {
             model.append("No Docker recovery attempts recorded.");
         }
-        record.getAttempts().forEach(attempt -> model.append(attempt.getCompletedAt() + " — " + attempt.getMessage()));
+        record.getAttempts().forEach(attempt -> model.append(attempt.getCompletedAt().orElse(attempt.getStartedAt())
+                + " — " + attempt.getMessage()));
         record.getVerificationStartedAt().ifPresent(start -> model.append("Verification started " + start));
     }
 

@@ -102,7 +102,7 @@ public final class JsonRecoveryRecordRepository implements RecoveryRecordReposit
         json.addProperty("id", attempt.getId().toString());
         json.addProperty("actionId", attempt.getActionId().toString());
         json.addProperty("startedAt", attempt.getStartedAt().toString());
-        json.addProperty("completedAt", attempt.getCompletedAt().toString());
+        attempt.getCompletedAt().ifPresent(at -> json.addProperty("completedAt", at.toString()));
         json.addProperty("outcome", attempt.getOutcome().name());
         json.addProperty("message", attempt.getMessage());
         return json;
@@ -111,7 +111,7 @@ public final class JsonRecoveryRecordRepository implements RecoveryRecordReposit
     private static RecoveryAttempt readAttempt(JsonElement element) {
         JsonObject json = element.getAsJsonObject();
         return new RecoveryAttempt(JsonCodec.readId(json, "id"), JsonCodec.readId(json, "actionId"),
-                JsonCodec.readInstant(json, "startedAt"), JsonCodec.readInstant(json, "completedAt"),
+                JsonCodec.readInstant(json, "startedAt"), json.has("completedAt") ? JsonCodec.readInstant(json, "completedAt") : null,
                 RecoveryAttempt.Outcome.valueOf(JsonCodec.readString(json, "outcome")), JsonCodec.readString(json, "message"));
     }
 }

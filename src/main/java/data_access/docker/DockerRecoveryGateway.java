@@ -16,6 +16,7 @@ import static data_access.docker.DockerEngineInspector.requirePermission;
 import static use_case.recover_service.ContainerAccessException.Kind.FAILED;
 import static use_case.recover_service.ContainerAccessException.Kind.PERMISSION_DENIED;
 import static use_case.recover_service.ContainerAccessException.Kind.UNAVAILABLE;
+import static use_case.recover_service.ContainerAccessException.Kind.UNKNOWN_OUTCOME;
 
 /** Adapts PR #13's Engine client to the recovery ports. */
 public final class DockerRecoveryGateway implements ContainerStateReader, ContainerOperator {
@@ -72,7 +73,13 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
                 // A streamed entity prevents Apache HttpClient from replaying the POST on retryable responses.
                 .body(InputStream.nullInputStream())
                 .build();
-        try (DockerHttpClient client = transports.open(timeout);
+        DockerHttpClient transport;
+        try {
+            transport = transports.open(timeout);
+        } catch (IOException | RuntimeException exception) {
+            throw new ContainerAccessException(UNAVAILABLE, "Could not open Docker transport: " + exception.getMessage(), exception);
+        }
+        try (DockerHttpClient client = transport;
              DockerHttpClient.Response response = client.execute(request)) {
             int status = response.getStatusCode();
             requirePermission(status);
@@ -86,7 +93,7 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
         } catch (ContainerAccessException exception) {
             throw exception;
         } catch (IOException | RuntimeException exception) {
-            throw new ContainerAccessException(UNAVAILABLE,
+            throw new ContainerAccessException(UNKNOWN_OUTCOME,
                     "The result is uncertain because Docker did not complete the request: " + exception.getMessage(),
                     exception);
         }

@@ -33,7 +33,7 @@ public final class IncidentRecoveryRecordChecks {
         RecoveryAttempt success = attempt(20, RecoveryAttempt.Outcome.SUCCEEDED);
         IncidentRecoveryRecord succeeded = denied.recordAttempt(success);
         check(succeeded.getAttempts().size() == 3
-                && succeeded.getVerificationStartedAt().orElseThrow().equals(success.getCompletedAt()),
+                && succeeded.getVerificationStartedAt().equals(success.getCompletedAt()),
                 "A successful attempt starts verification when it completes");
         IncidentRecoveryRecord laterFailure = succeeded.recordAttempt(attempt(30, RecoveryAttempt.Outcome.FAILED));
         check(laterFailure.getVerificationStartedAt().equals(succeeded.getVerificationStartedAt()),

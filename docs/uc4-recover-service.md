@@ -343,9 +343,11 @@ sequenceDiagram
             I->>O: presentPreview(RecoveryPreview)
             Note over UI,I: Developer must confirm the updated preview
         else Approved preview still matches
+            I->>RR: Persist confirmed intent with unknown outcome
+            Note over I,CO: Dispatch only after this write succeeds
             I-)CO: start / unpause / restart(canonicalContainerId)
             CO--)I: Command outcome
-            I->>RR: save(record.recordAttempt(attempt))
+            I->>RR: Replace the intent with its result using the same attempt ID
             I->>O: presentAttempt(RecoveryAttemptResult)
             opt Successful attempt saved
                 I->>I: Verify against the current incident
@@ -356,7 +358,8 @@ sequenceDiagram
 ```
 
 If the action disappears during revalidation, Sentinel clears the opportunity to execute it and reports an error
-or manual guidance. A failed history write reports the command outcome alongside the storage error.
+or manual guidance. A failed intent write stops dispatch. A failed result write reports the observed command
+outcome alongside the storage error and leaves the confirmed intent in history.
 
 ### Verify and resolve
 
@@ -511,9 +514,12 @@ Compile with `mvn test-compile dependency:copy-dependencies`, then run each clas
 - PowerShell or Command Prompt: `java -cp "target/classes;target/test-classes;target/dependency/*" use_case.recover_service.RecoveryInteractorChecks`
 - macOS or Linux: `java -cp "target/classes:target/test-classes:target/dependency/*" use_case.recover_service.RecoveryInteractorChecks`
 
-## Known limitations
+## Interrupted recovery
 
-- **Uncertain Docker outcome.** The command is sent once. If the response is lost, the operation may have
-  taken effect and Sentinel reports uncertainty.
-- **Separate Docker and JSON writes.** A crash after the Docker command and before recording can leave an
-  unrecorded attempt. If the app receives a write error, it reports both the command outcome and the error.
+Before dispatch, Sentinel records the confirmed operation and canonical container ID with outcome `UNKNOWN`.
+An attempt without a completion timestamp means Sentinel has no recorded result. After an app crash, this
+entry remains visible in Recovery history whether the crash happened immediately before or after dispatch.
+
+If Docker's reply is lost, Sentinel records `UNKNOWN` with the time it stopped waiting. A later health check
+can establish the service's health, but cannot prove whether Docker executed that command. Inspect the
+service before deciding to retry. Every retry requires a fresh preview and confirmation.
