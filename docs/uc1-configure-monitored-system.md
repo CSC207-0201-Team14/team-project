@@ -34,7 +34,7 @@ failures, and UC4 performs and verifies recovery.
 | Use-case data | `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
 | Use-case repository port | `ConfigurationRepository`, `ConfigurationStoreException` | Define how callers list, look up and replace saved configurations and how failures are reported. |
 | Interface adapters (`interface_adapter.configuration`) | `ConfigurationController`, `ConfigurationPresenter` | Dispatch configuration requests to the worker and marshal presenter callbacks onto Swing's Event Dispatch Thread (EDT). |
-| Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `ConfigurationStyle` | Manage the form and unsaved draft, show the lists and dialogs, and style the editor. |
+| Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form and unsaved draft, show the lists and dialogs, and style the editor. |
 | Data access (`data_access.configuration`) | `JsonConfigurationRepository` | Convert systems to and from JSON, write replacements, and handle unreadable files. |
 | Shared read adapter | `ConfigurationReader`, `ConfigurationSnapshot`, `ConfigurationRepositoryReader` | Let investigation and recovery read the saved configuration through their shared read interface. |
 | Composition root (`app`) | `Sentinel` | Construct the concrete components, connect the tabs, and manage the workers. |
@@ -143,7 +143,7 @@ classDiagram
     class Sentinel
     class ConfigurationView
     class ServiceEditor
-    class ConfigurationStyle
+    class SentinelStyle
     class ConfigurationController
     class ConfigurationPresenter
     class ConfigurationRepository
@@ -160,7 +160,7 @@ classDiagram
     Sentinel --> IncidentView : supplies system IDs and names
     ConfigurationView --> ConfigurationController : submits draft
     ConfigurationView --> ServiceEditor : opens service dialog
-    ConfigurationView --> ConfigurationStyle : uses UI styles
+    ConfigurationView --> SentinelStyle : uses UI styles
     ConfigurationRepositoryReader ..|> ConfigurationReader
     ConfigurationRepositoryReader --> ConfigurationRepository
 ```

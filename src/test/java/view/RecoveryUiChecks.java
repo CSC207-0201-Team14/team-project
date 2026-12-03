@@ -104,7 +104,19 @@ public final class RecoveryUiChecks {
         pending.work.complete(null);
         drained.get().toCompletableFuture().join();
         SwingUtilities.invokeAndWait(() -> require(!deliveredAfterClose.get(), "Closed UI discards the response"));
+        SwingUtilities.invokeAndWait(() -> keepsResolvedIncidentsReadOnly(panel.get()));
         System.out.println("UC4 Swing adapter checks passed");
+    }
+
+    private static void keepsResolvedIncidentsReadOnly(RecoveryPanel panel) {
+        panel.showDetails(new IncidentDetailsState(UUID.randomUUID(), "", "Resolved", "", "", "", "", "", "",
+                List.of(new RecoveryChoice(UUID.randomUUID(), "Recover DB")), "", ""));
+        for (String label : List.of("Preview", "Confirm operation", "I applied a manual fix", "Check recovery progress")) {
+            require(!button(panel, label).isEnabled(), label + " is disabled for a resolved incident");
+        }
+        require(button(panel, "Recovery history").isEnabled(), "Resolved incident history remains accessible");
+        panel.select(null);
+        require(!button(panel, "Recovery history").isEnabled(), "No selection has no recovery history");
     }
 
     private static IncidentDetailsState details(UUID id, List<RecoveryChoice> choices) {

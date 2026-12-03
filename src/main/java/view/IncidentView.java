@@ -7,9 +7,9 @@ import interface_adapter.investigate_incident.InvestigateIncidentController;
 import interface_adapter.recover_service.RecoveryViewModel;
 import interface_adapter.recover_service.RecoveryController;
 
-import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
+import javax.swing.DefaultListCellRenderer;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
@@ -27,10 +27,8 @@ import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
 import javax.swing.text.DefaultCaret;
 import java.awt.BorderLayout;
-import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.Rectangle;
 import java.beans.PropertyChangeEvent;
@@ -48,11 +46,10 @@ public final class IncidentView extends JPanel {
     private static final String NO_SYSTEMS = "Save a system in the Configure tab to see its incidents.";
     private static final String NO_SELECTION = "Select an incident to investigate it.";
     private static final String NO_INCIDENTS = "No incidents have been recorded for this system.";
-    private static final Color ERROR_COLOUR = new Color(0xB00020);
 
     private final IncidentViewModel viewModel;
     private final JComboBox<SystemChoice> systems = new JComboBox<>();
-    private final JButton refresh = new JButton("Refresh");
+    private final JButton refresh = SentinelStyle.secondaryButton("Refresh");
     private final DefaultListModel<IncidentListItem> incidentItems = new DefaultListModel<>();
     private final JList<IncidentListItem> incidentList = new JList<>(incidentItems);
     private final JLabel status = new JLabel(" ");
@@ -67,7 +64,7 @@ public final class IncidentView extends JPanel {
     private final RecoveryPanel recovery;
     private final JTextArea historyText = section();
     private final JPanel details = new WidthTrackingPanel();
-    private final JScrollPane detailsScroll = new JScrollPane(details);
+    private final JScrollPane detailsScroll = SentinelStyle.scroll(details);
 
     private InvestigateIncidentController controller;
     private boolean updating;
@@ -75,45 +72,51 @@ public final class IncidentView extends JPanel {
     public IncidentView(IncidentViewModel viewModel, RecoveryController recoveryController, RecoveryViewModel recoveryModel) {
         super(new BorderLayout(8, 10));
         this.viewModel = Objects.requireNonNull(viewModel, "viewModel");
-        setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
+        setBackground(SentinelStyle.CANVAS);
+        setBorder(SentinelStyle.inset(12, 12));
 
-        JPanel picker = new JPanel(new BorderLayout(8, 0));
-        JLabel systemLabel = new JLabel("Monitored system");
-        systemLabel.setLabelFor(systems);
-        picker.add(systemLabel, BorderLayout.WEST);
-        picker.add(systems, BorderLayout.CENTER);
-        JPanel pickerActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 4, 0));
-        pickerActions.add(refresh);
-        picker.add(pickerActions, BorderLayout.EAST);
-        add(picker, BorderLayout.NORTH);
+        JPanel toolbar = SentinelStyle.card(new BorderLayout(10, 0));
+        toolbar.add(SentinelStyle.fieldGroup("Monitored system", systems), BorderLayout.CENTER);
+        JPanel actions = SentinelStyle.surface(new BorderLayout());
+        actions.add(refresh, BorderLayout.SOUTH);
+        toolbar.add(actions, BorderLayout.EAST);
+        add(toolbar, BorderLayout.NORTH);
 
         incidentList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        JPanel listSection = new JPanel(new BorderLayout());
-        listSection.setBorder(BorderFactory.createTitledBorder("Incidents (newest first)"));
-        listSection.add(new JScrollPane(incidentList), BorderLayout.CENTER);
-        listSection.setMinimumSize(new Dimension(260, 120));
+        incidentList.setCellRenderer(new IncidentRowRenderer());
+        incidentList.getAccessibleContext().setAccessibleName("Incidents, newest first");
+        JPanel listSection = SentinelStyle.section("Incidents (newest first)", SentinelStyle.scroll(incidentList));
+        listSection.setMinimumSize(new Dimension(230, 120));
+        listSection.setPreferredSize(new Dimension(300, 300));
 
         title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 2f));
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
         title.setText(NO_SELECTION);
         details.setLayout(new BoxLayout(details, BoxLayout.Y_AXIS));
-        details.setBorder(BorderFactory.createEmptyBorder(4, 8, 4, 8));
+        details.setBackground(SentinelStyle.CANVAS);
+        details.setBorder(SentinelStyle.inset(0, 4));
+        title.setBorder(SentinelStyle.inset(8, 8));
         details.add(title);
-        details.add(Box.createVerticalStrut(8));
-        details.add(titled("Status", statusText));
-        details.add(titled("Suspected cause", causeText));
-        details.add(titled("Recorded failures", failuresText));
-        details.add(titled("Evidence", evidenceText));
-        details.add(titled("Potential impact", impactText));
-        details.add(titled("Next steps", nextStepsText));
+        addDetail("Status", statusText);
+        addDetail("Suspected cause", causeText);
+        addDetail("Recorded failures", failuresText);
+        addDetail("Evidence", evidenceText);
+        addDetail("Potential impact", impactText);
+        addDetail("Next steps", nextStepsText);
         recovery = new RecoveryPanel(recoveryController, recoveryModel, this::refreshSelectedIncident);
-        details.add(titled("Recovery", recovery));
-        details.add(titled("History", historyText));
+        addDetail("Recovery", recovery);
+        addDetail("History", historyText);
         detailsScroll.getVerticalScrollBar().setUnitIncrement(16);
+        detailsScroll.setMinimumSize(new Dimension(375, 120));
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, listSection, detailsScroll);
-        split.setResizeWeight(0.35);
+        split.setResizeWeight(0.30);
+        split.setDividerSize(10);
+        split.setBorder(null);
+        split.setBackground(SentinelStyle.CANVAS);
         add(split, BorderLayout.CENTER);
+        status.setBorder(SentinelStyle.inset(2, 4));
+        status.setForeground(SentinelStyle.MUTED);
         add(status, BorderLayout.SOUTH);
 
         showNoDetails(NO_SYSTEMS);
@@ -185,7 +188,7 @@ public final class IncidentView extends JPanel {
                 viewModel.getDetails().ifPresent(this::showDetails);
                 break;
             case IncidentViewModel.ERROR:
-                status.setForeground(ERROR_COLOUR);
+                status.setForeground(SentinelStyle.ERROR);
                 status.setText(viewModel.getError());
                 break;
             case IncidentViewModel.PROCESSED:
@@ -270,7 +273,7 @@ public final class IncidentView extends JPanel {
     }
 
     private void setStatus(String message) {
-        status.setForeground(UIManager.getColor("Label.foreground"));
+        status.setForeground(SentinelStyle.MUTED);
         status.setText(message);
     }
 
@@ -308,18 +311,31 @@ public final class IncidentView extends JPanel {
         text.setWrapStyleWord(true);
         text.setOpaque(false);
         text.setFont(UIManager.getFont("Label.font"));
+        text.setForeground(SentinelStyle.TEXT);
         // Keep the caret from scrolling the details pane to the last section that was filled.
         ((DefaultCaret) text.getCaret()).setUpdatePolicy(DefaultCaret.NEVER_UPDATE);
         return text;
     }
 
-    private static JPanel titled(String heading, JComponent body) {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createTitledBorder(heading),
-                BorderFactory.createEmptyBorder(2, 4, 4, 4)));
-        panel.add(body, BorderLayout.CENTER);
-        panel.setAlignmentX(Component.LEFT_ALIGNMENT);
-        return panel;
+    private void addDetail(String heading, JComponent body) {
+        JPanel card = SentinelStyle.section(heading, body);
+        card.setAlignmentX(Component.LEFT_ALIGNMENT);
+        details.add(card);
+        details.add(Box.createVerticalStrut(8));
+    }
+
+    private static final class IncidentRowRenderer extends DefaultListCellRenderer {
+        @Override
+        public Component getListCellRendererComponent(JList<?> list, Object value, int index,
+                                                       boolean selected, boolean focused) {
+            super.getListCellRendererComponent(list, value, index, selected, focused);
+            if (!focused) {
+                setBorder(SentinelStyle.inset(8, 8));
+            }
+            setBackground(selected ? SentinelStyle.SELECTED : SentinelStyle.SURFACE);
+            setForeground(SentinelStyle.TEXT);
+            return this;
+        }
     }
 
     private static final class SystemChoice {

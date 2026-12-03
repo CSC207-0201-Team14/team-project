@@ -6,45 +6,65 @@ import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
-import javax.swing.SwingUtilities;
 import javax.swing.border.Border;
+import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Component;
-import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.LayoutManager;
 import java.awt.RenderingHints;
-import java.awt.Window;
 
-final class ConfigurationStyle {
-    static final Color CANVAS = new Color(0xEEF4F4);
-    static final Color SURFACE = Color.WHITE;
-    static final Color BORDER = new Color(0xC8D6D5);
-    static final Color TEXT = new Color(0x172B30);
-    static final Color MUTED = new Color(0x4C6268);
-    static final Color SELECTED = new Color(0xE0F1EE);
-    static final Color TEAL = new Color(0x16695F);
+/** Shared colors and Swing components for the Sentinel screens. */
+public final class SentinelStyle {
+    public static final Color CANVAS = new Color(0xEEF4F4);
+    public static final Color SURFACE = Color.WHITE;
+    public static final Color BORDER = new Color(0xC8D6D5);
+    public static final Color TEXT = new Color(0x172B30);
+    public static final Color MUTED = new Color(0x4C6268);
+    public static final Color SELECTED = new Color(0xE0F1EE);
+    public static final Color TEAL = new Color(0x16695F);
 
-    private ConfigurationStyle() {
+    public static final Color SUCCESS = new Color(0x16624D);
+    public static final Color WARNING = new Color(0x805511);
+    public static final Color ERROR = new Color(0x9B293A);
+
+    private SentinelStyle() {
     }
 
-    static void ensureWindowFitsConfiguration(Component component) {
-        Window window = SwingUtilities.getWindowAncestor(component);
-        if (window != null) {
-            Dimension minimum = window.getMinimumSize();
-            window.setMinimumSize(new Dimension(Math.max(minimum.width, 880), Math.max(minimum.height, 480)));
-        }
+    public static JPanel card(LayoutManager layout) {
+        JPanel card = surface(layout);
+        card.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER), inset(12, 14)));
+        return card;
     }
 
-    static JPanel surface(LayoutManager layout) {
+    public static JPanel section(String title, JComponent content) {
+        JPanel card = card(new BorderLayout(0, 8));
+        card.add(heading(title), BorderLayout.NORTH);
+        card.add(content, BorderLayout.CENTER);
+        return card;
+    }
+
+    public static JPanel fieldGroup(String title, JComponent field) {
+        JPanel group = new JPanel(new BorderLayout(0, 4));
+        group.setOpaque(false);
+        JLabel caption = new JLabel(title);
+        label(caption);
+        caption.setLabelFor(field);
+        field(field);
+        group.add(caption, BorderLayout.NORTH);
+        group.add(field, BorderLayout.CENTER);
+        return group;
+    }
+
+    public static JPanel surface(LayoutManager layout) {
         JPanel panel = new JPanel(layout);
         panel.setBackground(SURFACE);
         return panel;
     }
 
-    static JLabel heading(String text) {
+    public static JLabel heading(String text) {
         JLabel label = new JLabel(text);
         label.setFont(label.getFont().deriveFont(Font.BOLD, 16f));
         label.setForeground(TEXT);
@@ -56,7 +76,7 @@ final class ConfigurationStyle {
         label.setFont(label.getFont().deriveFont(Font.BOLD));
     }
 
-    static Border inset(int vertical, int horizontal) {
+    public static Border inset(int vertical, int horizontal) {
         return BorderFactory.createEmptyBorder(vertical, horizontal, vertical, horizontal);
     }
 
@@ -69,18 +89,18 @@ final class ConfigurationStyle {
         field.setForeground(TEXT);
     }
 
-    static JScrollPane scroll(JComponent content) {
+    public static JScrollPane scroll(JComponent content) {
         JScrollPane pane = new JScrollPane(content);
         pane.setBorder(BorderFactory.createEmptyBorder());
         pane.getViewport().setBackground(SURFACE);
         return pane;
     }
 
-    static JButton primaryButton(String text) {
+    public static JButton primaryButton(String text) {
         return button(text, true);
     }
 
-    static JButton secondaryButton(String text) {
+    public static JButton secondaryButton(String text) {
         return button(text, false);
     }
 

@@ -22,6 +22,8 @@ public final class SentinelWindow extends JFrame {
         tabs.addTab("Configure", null, configure, "Use Case 1: configure a monitored system");
         tabs.addTab("Monitor", null, monitor, "Use Case 2: monitor service health");
         tabs.addTab("Incidents & Recovery", null, incidents, "Investigate incidents and recover services");
+        tabs.setBackground(SentinelStyle.CANVAS);
+        tabs.setForeground(SentinelStyle.TEXT);
         setContentPane(tabs);
 
         setDefaultCloseOperation(WindowConstants.DO_NOTHING_ON_CLOSE);
@@ -38,8 +40,8 @@ public final class SentinelWindow extends JFrame {
                 onClosed.run();
             }
         });
-        setMinimumSize(new Dimension(800, 420));
-        setSize(1040, 640);
+        setMinimumSize(new Dimension(900, 500));
+        setSize(1120, 700);
         setLocationByPlatform(true);
     }
 }

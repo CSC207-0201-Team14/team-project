@@ -7,12 +7,15 @@ import interface_adapter.recover_service.RecoveryViewModel;
 import use_case.recover_service.RecoveryPreview;
 
 import javax.swing.BoxLayout;
+import javax.swing.JLabel;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
-import java.awt.FlowLayout;
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.GridLayout;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -21,11 +24,11 @@ final class RecoveryPanel extends JPanel {
     private final RecoveryController controller;
     private final Runnable refreshDetails;
     private final JComboBox<RecoveryChoice> recommendations = new JComboBox<>();
-    private final JButton previewButton = new JButton("Preview");
-    private final JButton confirmButton = new JButton("Confirm operation");
-    private final JButton manualButton = new JButton("I applied a manual fix");
-    private final JButton verifyButton = new JButton("Check recovery progress");
-    private final JButton historyButton = new JButton("Recovery history");
+    private final JButton previewButton = SentinelStyle.secondaryButton("Preview");
+    private final JButton confirmButton = SentinelStyle.secondaryButton("Confirm operation");
+    private final JButton manualButton = SentinelStyle.secondaryButton("I applied a manual fix");
+    private final JButton verifyButton = SentinelStyle.primaryButton("Check recovery progress");
+    private final JButton historyButton = SentinelStyle.secondaryButton("Recovery history");
     private final JTextArea result = messageArea();
     private final JTextArea note = messageArea();
 
@@ -43,18 +46,12 @@ final class RecoveryPanel extends JPanel {
         this.refreshDetails = refreshDetails;
         model.addListener(event -> showResult(model));
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
-        recommendations.getAccessibleContext().setAccessibleName("Recommended recovery action");
-        add(recommendations);
-        add(note);
-        JPanel execution = new JPanel(new FlowLayout(FlowLayout.LEADING));
-        execution.add(previewButton);
-        execution.add(confirmButton);
-        execution.add(manualButton);
-        add(execution);
-        JPanel verification = new JPanel(new FlowLayout(FlowLayout.LEADING));
-        verification.add(verifyButton);
-        verification.add(historyButton);
-        add(verification);
+        setOpaque(false);
+        add(buildRecommendationArea());
+        add(buildVerificationArea());
+        result.setBorder(SentinelStyle.inset(8, 0));
+        result.setAlignmentX(Component.LEFT_ALIGNMENT);
+        result.getAccessibleContext().setAccessibleName("Recovery result");
         add(result);
         manualButton.setToolTipText("Start counting fresh checks from now for a fix you made outside Sentinel.");
         verifyButton.setToolTipText("Review monitoring results collected since the last recovery action or manual fix.");
@@ -76,6 +73,34 @@ final class RecoveryPanel extends JPanel {
                 () -> controller.beginManualVerification(incidentId), true));
         verifyButton.addActionListener(event -> start(() -> controller.verify(incidentId), true));
         historyButton.addActionListener(event -> start(() -> controller.history(incidentId), false));
+    }
+
+    private JPanel buildRecommendationArea() {
+        recommendations.getAccessibleContext().setAccessibleName("Recommended recovery action");
+        JPanel actions = SentinelStyle.surface(new GridLayout(1, 2, 8, 0));
+        actions.add(previewButton);
+        actions.add(confirmButton);
+
+        JPanel area = SentinelStyle.surface(new BorderLayout(0, 6));
+        area.setAlignmentX(Component.LEFT_ALIGNMENT);
+        area.add(SentinelStyle.fieldGroup("Recommended action", recommendations), BorderLayout.NORTH);
+        note.setForeground(SentinelStyle.MUTED);
+        area.add(note, BorderLayout.CENTER);
+        area.add(actions, BorderLayout.SOUTH);
+        return area;
+    }
+
+    private JPanel buildVerificationArea() {
+        JPanel area = SentinelStyle.surface(new GridLayout(0, 1, 0, 6));
+        area.setAlignmentX(Component.LEFT_ALIGNMENT);
+        area.setBorder(SentinelStyle.inset(10, 0));
+        JLabel heading = new JLabel("Verify recovery");
+        SentinelStyle.label(heading);
+        area.add(heading);
+        area.add(verifyButton);
+        area.add(manualButton);
+        area.add(historyButton);
+        return area;
     }
 
     void select(UUID id) {
@@ -172,6 +197,7 @@ final class RecoveryPanel extends JPanel {
     private static JTextArea messageArea() {
         JTextArea area = new JTextArea();
         area.setEditable(false);
+        area.setForeground(SentinelStyle.TEXT);
         area.setOpaque(false);
         area.setLineWrap(true);
         area.setWrapStyleWord(true);

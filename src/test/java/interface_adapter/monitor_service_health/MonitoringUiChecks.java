@@ -10,7 +10,11 @@ import entity.ServiceHealth;
 import use_case.monitor_service_health.MonitoringSessionInputBoundary;
 import view.monitor_service_health.MonitoringView;
 
+import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
@@ -22,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Headless checks for service-specific display, configuration updates and EDT delivery. */
 public final class MonitoringUiChecks {
@@ -32,6 +37,7 @@ public final class MonitoringUiChecks {
             keepsResultsWithTheirService();
             stopsObsoleteSessions();
             updatesTheSavedRoster();
+            rendersHistoryAndControlsForTheSelectedService();
         });
         presenterDeliversOnEdt();
         System.out.println("MonitoringUiChecks passed");
@@ -87,7 +93,7 @@ public final class MonitoringUiChecks {
         Service first = service(UUID.randomUUID(), "/first", 2);
         Service second = service(UUID.randomUUID(), "/second", 2);
         view.showSystems(List.of(system(List.of(first, second))));
-        JComboBox<?> services = (JComboBox<?>) find(view, "monitorService");
+        JComboBox<?> services = component(view, JComboBox.class, picker -> "monitorService".equals(picker.getName()));
         require(services.getItemCount() == 2, "Both saved services must be selectable");
         services.setSelectedIndex(1);
         HealthCheckResult pass = observation(second.getId(), HealthCheckResult.Outcome.PASS);
@@ -101,6 +107,42 @@ public final class MonitoringUiChecks {
         view.showSavedSystem(system(List.of()));
         require(services.getItemCount() == 0 && model.getResults().isEmpty(),
                 "Removing every service must clear the selected display");
+    }
+
+    private static void rendersHistoryAndControlsForTheSelectedService() {
+        Sessions sessions = new Sessions();
+        MonitoringViewModel model = new MonitoringViewModel();
+        MonitoringController controller = controller(sessions, model);
+        MonitoringView view = new MonitoringView(controller, model);
+        JButton checkOnce = component(view, JButton.class, button -> button.getText().equals("Check once"));
+        JButton start = component(view, JButton.class, button -> button.getText().equals("Start"));
+        JButton stop = component(view, JButton.class, button -> button.getText().equals("Stop"));
+        JTable history = component(view, JTable.class, table -> true);
+        require(!checkOnce.isEnabled() && !start.isEnabled() && history.getRowCount() == 0,
+                "A blank configuration gives an empty history and no monitoring actions");
+
+        Service service = service(UUID.randomUUID(), "/health", 2);
+        view.showSystems(List.of(system(List.of(service))));
+        require(checkOnce.isEnabled() && start.isEnabled() && !stop.isEnabled(),
+                "The start and one-off actions are available for a selected, stopped service");
+        start.doClick(0);
+        require(sessions.isMonitoring(service.getId()) && !checkOnce.isEnabled() && stop.isEnabled(),
+                "An active session enables Stop and disables one-off checks");
+        stop.doClick(0);
+        require(!sessions.isMonitoring(service.getId()) && checkOnce.isEnabled() && !stop.isEnabled(),
+                "Stopping restores the one-off and start actions");
+
+        HealthCheckResult failed = observation(service.getId(), HealthCheckResult.Outcome.FAIL);
+        model.showResult(failed);
+        model.showHealth(ServiceHealth.evaluated(HealthStatus.UNHEALTHY, failed));
+        require(history.getRowCount() == 1 && history.getValueAt(0, 1) == HealthCheckResult.Outcome.FAIL,
+                "The result is shown as text in the history");
+        JComponent result = (JComponent) history.prepareRenderer(history.getCellRenderer(0, 1), 0, 1);
+        require("FAIL".equals(result.getToolTipText()), "The result tooltip preserves the full outcome");
+        require(component(view, JLabel.class, label -> label.getText().equals("Health: UNHEALTHY")) != null,
+                "The current health remains readable without color");
+        require(component(view, JLabel.class, label -> label.getText().equals("1 check recorded")) != null,
+                "The history footer reflects the number of displayed rows");
     }
 
     private static void presenterDeliversOnEdt() throws Exception {
@@ -146,15 +188,15 @@ public final class MonitoringUiChecks {
                 outcome, OptionalLong.empty(), outcome.name());
     }
 
-    private static Component find(Container parent, String name) {
+    private static <T extends Component> T component(Container parent, Class<T> type, Predicate<T> matches) {
         for (Component child : parent.getComponents()) {
-            if (name.equals(child.getName())) {
-                return child;
+            if (type.isInstance(child) && matches.test(type.cast(child))) {
+                return type.cast(child);
             }
             if (child instanceof Container) {
-                Component found = find((Container) child, name);
-                if (found != null) {
-                    return found;
+                T nested = component((Container) child, type, matches);
+                if (nested != null) {
+                    return nested;
                 }
             }
         }

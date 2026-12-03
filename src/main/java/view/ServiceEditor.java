@@ -37,21 +37,21 @@ final class ServiceEditor {
         updateLabel.run();
 
         for (JTextField field : new JTextField[]{name, target, interval, timeout, failure, recovery}) {
-            ConfigurationStyle.field(field);
+            SentinelStyle.field(field);
         }
-        ConfigurationStyle.field(method);
+        SentinelStyle.field(method);
 
-        JPanel form = ConfigurationStyle.surface(new BorderLayout(0, 12));
-        form.setBorder(ConfigurationStyle.inset(12, 14));
+        JPanel form = SentinelStyle.surface(new BorderLayout(0, 12));
+        form.setBorder(SentinelStyle.inset(12, 14));
 
-        JPanel service = ConfigurationStyle.surface(new GridLayout(0, 2, 12, 7));
+        JPanel service = SentinelStyle.surface(new GridLayout(0, 2, 12, 7));
         addField(service, "Service name", name);
         addField(service, "Monitoring method", method);
-        ConfigurationStyle.label(targetLabel);
+        SentinelStyle.label(targetLabel);
         service.add(targetLabel);
         service.add(target);
 
-        JPanel policy = ConfigurationStyle.surface(new GridLayout(0, 2, 12, 7));
+        JPanel policy = SentinelStyle.surface(new GridLayout(0, 2, 12, 7));
         addField(policy, "Check interval (ms)", interval);
         addField(policy, "Timeout (ms)", timeout);
         addField(policy, "Failure threshold", failure);
@@ -70,8 +70,8 @@ final class ServiceEditor {
     }
 
     private static JPanel group(String title, JPanel fields) {
-        JPanel group = ConfigurationStyle.surface(new BorderLayout(0, 8));
-        group.add(ConfigurationStyle.heading(title), BorderLayout.NORTH);
+        JPanel group = SentinelStyle.surface(new BorderLayout(0, 8));
+        group.add(SentinelStyle.heading(title), BorderLayout.NORTH);
         group.add(fields, BorderLayout.CENTER);
         return group;
     }
@@ -79,7 +79,7 @@ final class ServiceEditor {
     static void addField(JPanel form, String labelText, Component field) {
         JLabel label = new JLabel(labelText);
         label.setLabelFor(field);
-        ConfigurationStyle.label(label);
+        SentinelStyle.label(label);
         form.add(label);
         form.add(field);
     }

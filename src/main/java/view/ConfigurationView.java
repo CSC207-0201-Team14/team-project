@@ -57,14 +57,14 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
     private final JList<String> dependencyList = new JList<>(dependencyLabels);
     private final JLabel status = new JLabel(" ");
 
-    private final JButton newSystem = ConfigurationStyle.secondaryButton("New system");
-    private final JButton reload = ConfigurationStyle.secondaryButton("Reload");
-    private final JButton addService = ConfigurationStyle.secondaryButton("Add service");
-    private final JButton editService = ConfigurationStyle.secondaryButton("Edit service");
-    private final JButton removeService = ConfigurationStyle.secondaryButton("Remove");
-    private final JButton addDependency = ConfigurationStyle.secondaryButton("Add dependency");
-    private final JButton removeDependency = ConfigurationStyle.secondaryButton("Remove");
-    private final JButton save = ConfigurationStyle.primaryButton("Save configuration");
+    private final JButton newSystem = SentinelStyle.secondaryButton("New system");
+    private final JButton reload = SentinelStyle.secondaryButton("Reload");
+    private final JButton addService = SentinelStyle.secondaryButton("Add service");
+    private final JButton editService = SentinelStyle.secondaryButton("Edit service");
+    private final JButton removeService = SentinelStyle.secondaryButton("Remove");
+    private final JButton addDependency = SentinelStyle.secondaryButton("Add dependency");
+    private final JButton removeDependency = SentinelStyle.secondaryButton("Remove");
+    private final JButton save = SentinelStyle.primaryButton("Save configuration");
 
     private final List<MonitoredSystem> systems = new ArrayList<>();
     private final List<ServiceInput> services = new ArrayList<>();
@@ -81,7 +81,7 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         add(content, BorderLayout.CENTER);
 
-        content.setBackground(ConfigurationStyle.CANVAS);
+        content.setBackground(SentinelStyle.CANVAS);
         content.add(buildHeader(), BorderLayout.NORTH);
 
         serviceList.setCellRenderer(new ServiceRowRenderer());
@@ -92,15 +92,15 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
                 mapSection("Services", serviceList, addService, editService, removeService),
                 mapSection("Dependencies", dependencyList, addDependency, removeDependency));
         map.setBorder(BorderFactory.createEmptyBorder());
-        map.setBackground(ConfigurationStyle.CANVAS);
+        map.setBackground(SentinelStyle.CANVAS);
         map.setDividerSize(10);
         map.setResizeWeight(0.53);
         content.add(map, BorderLayout.CENTER);
 
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
-        status.setForeground(ConfigurationStyle.MUTED);
-        status.setBorder(ConfigurationStyle.inset(6, 4));
+        status.setForeground(SentinelStyle.MUTED);
+        status.setBorder(SentinelStyle.inset(6, 4));
         footer.add(status, BorderLayout.CENTER);
         content.add(footer, BorderLayout.SOUTH);
 
@@ -116,7 +116,6 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
     }
 
     public void connect(ConfigurationController controller) {
-        ConfigurationStyle.ensureWindowFitsConfiguration(savedSystems);
         savedSystems.addActionListener(event -> selectSavedSystem());
         newSystem.addActionListener(event -> {
             if (confirmDiscard()) {
@@ -191,39 +190,39 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
     }
 
     private JPanel buildHeader() {
-        JPanel header = ConfigurationStyle.surface(new BorderLayout(0, 12));
+        JPanel header = SentinelStyle.surface(new BorderLayout(0, 12));
         header.setBorder(BorderFactory.createCompoundBorder(
-                BorderFactory.createLineBorder(ConfigurationStyle.BORDER, 1, true),
-                ConfigurationStyle.inset(12, 14)));
+                BorderFactory.createLineBorder(SentinelStyle.BORDER, 1, true),
+                SentinelStyle.inset(12, 14)));
 
         JLabel systemLabel = new JLabel("Monitored system");
         systemLabel.setLabelFor(savedSystems);
-        ConfigurationStyle.label(systemLabel);
-        ConfigurationStyle.field(savedSystems);
-        JPanel picker = ConfigurationStyle.surface(new BorderLayout(0, 4));
+        SentinelStyle.label(systemLabel);
+        SentinelStyle.field(savedSystems);
+        JPanel picker = SentinelStyle.surface(new BorderLayout(0, 4));
         picker.add(systemLabel, BorderLayout.NORTH);
         picker.add(savedSystems, BorderLayout.CENTER);
         Dimension pickerMinimum = picker.getMinimumSize();
         picker.setMinimumSize(new Dimension(Math.max(pickerMinimum.width, 220), pickerMinimum.height));
 
-        JPanel systemActions = ConfigurationStyle.surface(new FlowLayout(FlowLayout.TRAILING, 8, 0));
+        JPanel systemActions = SentinelStyle.surface(new FlowLayout(FlowLayout.TRAILING, 8, 0));
         systemActions.add(newSystem);
         systemActions.add(reload);
         systemActions.add(save);
 
-        JPanel toolbar = ConfigurationStyle.surface(new BorderLayout(12, 0));
+        JPanel toolbar = SentinelStyle.surface(new BorderLayout(12, 0));
         toolbar.add(picker, BorderLayout.CENTER);
         toolbar.add(systemActions, BorderLayout.EAST);
         header.add(toolbar, BorderLayout.NORTH);
 
         description.setLineWrap(true);
         description.setWrapStyleWord(true);
-        ConfigurationStyle.field(name);
-        ConfigurationStyle.field(description);
+        SentinelStyle.field(name);
+        SentinelStyle.field(description);
         JScrollPane descriptionScroll = new JScrollPane(description);
-        descriptionScroll.setBorder(BorderFactory.createLineBorder(ConfigurationStyle.BORDER));
+        descriptionScroll.setBorder(BorderFactory.createLineBorder(SentinelStyle.BORDER));
 
-        JPanel fields = ConfigurationStyle.surface(new GridBagLayout());
+        JPanel fields = SentinelStyle.surface(new GridBagLayout());
         addSystemField(fields, 0, "System name", name, name);
         addSystemField(fields, 1, "Description", description, descriptionScroll);
         header.add(fields, BorderLayout.CENTER);
@@ -233,7 +232,7 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
     private static void addSystemField(JPanel panel, int row, String text, Component field, Component input) {
         JLabel label = new JLabel(text);
         label.setLabelFor(field);
-        ConfigurationStyle.label(label);
+        SentinelStyle.label(label);
 
         GridBagConstraints constraints = new GridBagConstraints();
         constraints.gridy = row;
@@ -249,25 +248,25 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
     }
 
     private static JPanel mapSection(String title, JList<?> list, JButton... buttons) {
-        JPanel section = ConfigurationStyle.surface(new BorderLayout());
-        section.setBorder(BorderFactory.createLineBorder(ConfigurationStyle.BORDER, 1, true));
-        JLabel heading = ConfigurationStyle.heading(title);
+        JPanel section = SentinelStyle.surface(new BorderLayout());
+        section.setBorder(BorderFactory.createLineBorder(SentinelStyle.BORDER, 1, true));
+        JLabel heading = SentinelStyle.heading(title);
         heading.setLabelFor(list);
         heading.setBorder(BorderFactory.createCompoundBorder(
-                ConfigurationStyle.divider(0, 1), ConfigurationStyle.inset(11, 13)));
+                SentinelStyle.divider(0, 1), SentinelStyle.inset(11, 13)));
         section.add(heading, BorderLayout.NORTH);
 
         list.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        list.setBackground(ConfigurationStyle.SURFACE);
-        list.setForeground(ConfigurationStyle.TEXT);
-        list.setSelectionBackground(ConfigurationStyle.SELECTED);
-        list.setSelectionForeground(ConfigurationStyle.TEXT);
-        section.add(ConfigurationStyle.scroll(list), BorderLayout.CENTER);
+        list.setBackground(SentinelStyle.SURFACE);
+        list.setForeground(SentinelStyle.TEXT);
+        list.setSelectionBackground(SentinelStyle.SELECTED);
+        list.setSelectionForeground(SentinelStyle.TEXT);
+        section.add(SentinelStyle.scroll(list), BorderLayout.CENTER);
 
-        JPanel actions = ConfigurationStyle.surface(null);
+        JPanel actions = SentinelStyle.surface(null);
         actions.setLayout(new BoxLayout(actions, BoxLayout.LINE_AXIS));
         actions.setBorder(BorderFactory.createCompoundBorder(
-                ConfigurationStyle.divider(1, 0), ConfigurationStyle.inset(7, 8)));
+                SentinelStyle.divider(1, 0), SentinelStyle.inset(7, 8)));
         for (int i = 0; i < buttons.length; i++) {
             if (i > 0) {
                 actions.add(Box.createHorizontalStrut(8));
@@ -292,8 +291,8 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
             JPanel details = new JPanel(new GridLayout(0, 1, 0, 2));
             details.setOpaque(false);
             name.setFont(name.getFont().deriveFont(Font.BOLD));
-            name.setForeground(ConfigurationStyle.TEXT);
-            target.setForeground(ConfigurationStyle.MUTED);
+            name.setForeground(SentinelStyle.TEXT);
+            target.setForeground(SentinelStyle.MUTED);
             details.add(name);
             details.add(target);
             add(details, BorderLayout.CENTER);
@@ -302,7 +301,7 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
             type.setOpaque(false);
             method.setOpaque(true);
             method.setFont(method.getFont().deriveFont(Font.BOLD, 11f));
-            method.setBorder(ConfigurationStyle.inset(3, 7));
+            method.setBorder(SentinelStyle.inset(3, 7));
             type.add(method);
             add(type, BorderLayout.EAST);
         }
@@ -318,8 +317,8 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
             method.setForeground(http ? new Color(0x264E91) : new Color(0x215E4C));
             setBackground(selected ? list.getSelectionBackground() : list.getBackground());
             setBorder(BorderFactory.createCompoundBorder(
-                    hasFocus ? BorderFactory.createLineBorder(ConfigurationStyle.TEAL)
-                            : ConfigurationStyle.divider(0, 1),
+                    hasFocus ? BorderFactory.createLineBorder(SentinelStyle.TEAL)
+                            : SentinelStyle.divider(0, 1),
                     BorderFactory.createEmptyBorder(hasFocus ? 8 : 9, hasFocus ? 12 : 13, 9, hasFocus ? 12 : 13)));
             getAccessibleContext().setAccessibleName(name.getText() + ", " + method.getText() + ", " + target.getText());
             return this;
@@ -332,8 +331,8 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
                                                       int index, boolean selected, boolean hasFocus) {
             super.getListCellRendererComponent(list, value, index, selected, hasFocus);
             setBorder(BorderFactory.createCompoundBorder(
-                    hasFocus ? BorderFactory.createLineBorder(ConfigurationStyle.TEAL)
-                            : ConfigurationStyle.divider(0, 1), ConfigurationStyle.inset(12, 13)));
+                    hasFocus ? BorderFactory.createLineBorder(SentinelStyle.TEAL)
+                            : SentinelStyle.divider(0, 1), SentinelStyle.inset(12, 13)));
             return this;
         }
     }
