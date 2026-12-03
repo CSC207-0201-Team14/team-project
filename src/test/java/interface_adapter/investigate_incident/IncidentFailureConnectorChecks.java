@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import support.TestData;
 import use_case.configure_monitored_system.ConfigurationLoadResult;
 import use_case.configure_monitored_system.ConfigurationRepository;
@@ -156,7 +157,10 @@ public final class IncidentFailureConnectorChecks {
             if (id.equals(unreadable)) {
                 throw new ObservationStoreException("Cannot read history", null);
             }
-            return results.getOrDefault(id, List.of());
+            return results.getOrDefault(id, List.of()).stream()
+                    .filter(result -> !result.getTimestamp().isBefore(earliest)
+                            && !result.getTimestamp().isAfter(latest))
+                    .collect(Collectors.toUnmodifiableList());
         }
 
         @Override public void save(HealthCheckResult result) { throw new AssertionError(); }

@@ -26,8 +26,8 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Reproducible real-JSON workload; timing is reported rather than enforced with a flaky wall-clock limit. */
-public final class ObservationHistoryPerformanceChecks {
+/** Optional real-JSON benchmark. Compiled and run separately from the regression checks. */
+public final class ObservationHistoryBenchmark {
     private static final Instant END = Instant.parse("2026-11-29T12:00:00Z");
 
     public static void main(String[] args) throws Exception {
@@ -46,7 +46,7 @@ public final class ObservationHistoryPerformanceChecks {
                 Files.delete(path);
             }
         }
-        System.out.println("ObservationHistoryPerformanceChecks passed");
+        System.out.println("ObservationHistoryBenchmark completed");
     }
 
     private static void run(Path directory, String label, int perService) {

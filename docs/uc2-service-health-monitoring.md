@@ -459,7 +459,6 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | `JsonObservationStoreChecks` | Restart round-trips, ordering, scoped snapshots, corruption, identity conflicts and concurrent access. |
 | `ObservationHistoryIndexChecks` | Inclusive ranges, service isolation, late writes, missing/corrupt selected records and old evidence lookup. |
 | `IncrementalMonitoringChecks` | Replay equivalence across 16 threshold pairs, failed reads, restarts, equal timestamps, policy changes and clock rollback. |
-| `ObservationHistoryPerformanceChecks` | Real-JSON three-service workloads at 270 and 5,400 records, warm range queries, incremental checks and old evidence after restart. |
 | `MonitoringSchedulerChecks` | Scheduling and cancellation behaviour. |
 | `MonitoringUiChecks` | Per-service display, configuration reconciliation, selection and EDT presentation. |
 | `HttpMonitoringWiringChecks` | Real local HTTP to UC3/JSON, cross-restart history and evidence, and shutdown during a check. |
@@ -488,10 +487,15 @@ following manual flows were also verified:
 
 ### Observation history performance (#19)
 
-Run the isolated workload with:
+The optional [observation history benchmark](../benchmarks/README.md) is separate from regression tests.
+It is stored outside `src/test` and is neither compiled nor run by the normal test workflow. To run it
+explicitly from the repository root:
 
 ```powershell
-java -cp "target/classes;target/test-classes;target/dependency/*" data_access.persistence.ObservationHistoryPerformanceChecks
+mvn compile dependency:copy-dependencies
+New-Item -ItemType Directory -Force target/benchmark-classes | Out-Null
+javac --release 11 -encoding UTF-8 -cp "target/classes;target/dependency/*" -d target/benchmark-classes benchmarks/src/main/java/data_access/persistence/ObservationHistoryBenchmark.java
+java -cp "target/classes;target/benchmark-classes;target/dependency/*" data_access.persistence.ObservationHistoryBenchmark
 ```
 
 The workload seeds three services at two-second intervals, queries the same inclusive 60-second window

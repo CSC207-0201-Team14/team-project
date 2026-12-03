@@ -83,11 +83,7 @@ public final class IncidentFailureConnector implements FailureEventListener {
         Instant earliest = now.minus(evidenceWindow);
         List<HealthCheckResult> recent = new ArrayList<>();
         for (Service service : system.getServices()) {
-            for (HealthCheckResult result : observations.findByServiceIdBetween(service.getId(), earliest, now)) {
-                if (!result.getTimestamp().isBefore(earliest) && !result.getTimestamp().isAfter(now)) {
-                    recent.add(result);
-                }
-            }
+            recent.addAll(observations.findByServiceIdBetween(service.getId(), earliest, now));
         }
         return recent;
     }
