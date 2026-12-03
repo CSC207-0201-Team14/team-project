@@ -285,8 +285,8 @@ suggested target before confirming an operation.
 | --- | --- |
 | UC1's teal palette, white cards, and rounded buttons across the tabs | Shared colors and controls give the four use cases a consistent appearance. Teal emphasizes common actions such as saving, starting monitoring, and checking recovery progress. |
 | Plain-text health and outcome labels | Labels such as `UNHEALTHY` and `FAIL` carry meaning directly. Color reinforces the text. |
-| Monitor controls above the check history | System and service selection, session status, and the target stay together while the results table has room to grow. Long values can be read in tooltips. |
-| Incident list beside scrollable detail cards | The selected incident remains visible while the developer reads evidence, suspected causes, next steps, or recovery history. |
+| Monitor controls above the check history | System and service selection, session status, and the target stay together while the results table has room to grow. The outcome filter narrows the table without changing the saved results. Long values can be read in tooltips. |
+| Incident list beside scrollable detail cards | The selected incident remains visible while the developer reads evidence, suspected causes, next steps, or recovery history. **Go to recovery** scrolls to the controls for the current incident. |
 | Separate preview, confirmation, and verification controls | A recommendation can be inspected before any operation. Verification and recovery history have their own controls. |
 | Labelled pickers, focus outlines, and a shared minimum window size | These keep form relationships and keyboard focus visible and give the controls room when the window is resized. |
 
@@ -327,13 +327,25 @@ Sentinel stores its local data in `~/.sentinel` and recovery records in `~/.sent
 1. In **Configure**, save a system with an HTTP service, a Docker service, and a dependency between them.
    Use the [demo system](demo-system/README.md) for a matching set of runnable services and sample configuration.
 2. In **Monitor**, select each service and click **Start**. Check that each service has its own result
-   history. Use **Check once** to test a selected service with no active session.
+   history. Use **Check once** to test a selected service with no active session. Use **Filter results**
+   to inspect passed checks, failed responses, or monitoring errors.
 3. Trigger one of the demo faults. Wait until the failed checks reach the configured failure threshold,
    then open the incident. Check which services actually failed and which are only potentially affected.
-4. Preview and confirm a supported recovery, or record a fix you made outside Sentinel. Keep monitoring
-   and check recovery progress once enough fresh results are available.
+4. Use **Go to recovery** to find the recovery controls. Preview and confirm a supported operation,
+   or record a fix you made outside Sentinel. Keep monitoring and check recovery progress once
+   enough fresh results are available.
 5. Open **Recovery history** to review what was recorded. The system configuration, check history,
    incidents, and recovery records persist across application restarts.
+
+### Troubleshoot a demo run
+
+| What you see | What to check |
+| --- | --- |
+| **Monitor** has no services | Save at least one service in **Configure**, then select its system in **Monitor**. Unsaved drafts do not populate the picker. |
+| The table looks empty while checks are running | Set **Filter results** to **All outcomes** and verify the selected service. The footer distinguishes a filter with no matches from a service with no recorded checks. |
+| A Docker result shows `MONITORING_ERROR` | Confirm that Docker Desktop or Engine is running and that Sentinel can access it. A response such as HTTP 503 is a failed check. A transport error means the check could not determine health. |
+| No incident appears after one failed check | Keep monitoring until the configured failure threshold is reached. Review the selected service's results and confirm that **Incidents & Recovery** is showing its system. |
+| **Check recovery progress** has not resolved the incident | Keep monitoring the affected services. Verification uses fresh checks after the recovery action or manual fix, and it reports which services still need passing evidence. |
 
 ### Local data
 
@@ -366,9 +378,9 @@ To run a different check, replace `app.ConfigurationSharingChecks` with the clas
 | UC1 configuration validation | `use_case.configure_monitored_system.ConfigurationInteractorChecks` |
 | UC1 JSON storage | `data_access.configuration.JsonConfigurationRepositoryChecks` |
 | Configure updates to Monitor and Incidents | `app.ConfigurationSharingChecks` |
-| UC2 Monitor controls, history and view model | `interface_adapter.monitor_service_health.MonitoringUiChecks` |
+| UC2 Monitor controls, outcome filters, history and view model | `interface_adapter.monitor_service_health.MonitoringUiChecks` |
 | UC3 diagnosis, repositories and adapters | `use_case.investigate_incident.InvestigateIncidentCheckSuite` |
-| UC3 incident selection, refresh and evidence rendering | `view.IncidentUiChecks` |
+| UC3 incident selection, refresh, evidence, and recovery shortcut | `view.IncidentUiChecks` |
 | UC4 recovery and verification behavior | `use_case.recover_service.RecoveryInteractorChecks`, `use_case.recover_service.RecoveryVerificationChecks` |
 | UC4 recovery panel and confirmation guards | `view.RecoveryUiChecks` |
 | Docker Engine adapter over simulated HTTP | `data_access.docker.DockerEngineInspectorChecks` |

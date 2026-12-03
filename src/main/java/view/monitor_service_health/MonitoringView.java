@@ -46,6 +46,7 @@ public final class MonitoringView extends JPanel {
     private final JLabel noticeLabel = new JLabel(" ");
     private final JLabel errorLabel = new JLabel(" ");
     private final JLabel historySummary = new JLabel(" ");
+    private final JComboBox<HistoryFilter> historyFilter = new JComboBox<>(HistoryFilter.values());
     private List<MonitoredSystem> systems = List.of();
     private boolean updatingPickers;
 
@@ -104,6 +105,7 @@ public final class MonitoringView extends JPanel {
             controller.stopAll();
             refresh();
         });
+        historyFilter.addActionListener(event -> refreshHistory());
         viewModel.addPropertyChangeListener(event -> refresh());
         refresh();
     }
@@ -161,6 +163,10 @@ public final class MonitoringView extends JPanel {
         table.getColumnModel().getColumn(3).setPreferredWidth(320);
         table.setDefaultRenderer(Object.class, new HistoryCellRenderer());
         JPanel results = SentinelStyle.surface(new BorderLayout(0, 8));
+        historyFilter.setName("monitorHistoryFilter");
+        JPanel filters = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 0, 0));
+        filters.add(SentinelStyle.fieldGroup("Filter results", historyFilter));
+        results.add(filters, BorderLayout.NORTH);
         results.add(SentinelStyle.scroll(table), BorderLayout.CENTER);
         historySummary.setForeground(SentinelStyle.MUTED);
         results.add(historySummary, BorderLayout.SOUTH);
@@ -264,20 +270,59 @@ public final class MonitoringView extends JPanel {
                 + service.getMonitoringTarget().getEndpoint().map(Object::toString)
                         .orElseGet(() -> service.getMonitoringTarget().getContainerId().orElse("")));
         targetLabel.setToolTipText(service == null ? null : targetLabel.getText());
-        tableModel.setRowCount(0);
-        for (HealthCheckResult result : viewModel.getResults()) {
-            tableModel.addRow(new Object[]{result.getTimestamp().toString(), result.getOutcome(),
-                    result.getResponseTimeMs().isPresent() ? result.getResponseTimeMs().getAsLong() : "",
-                    result.getMessage()});
-        }
-        int count = tableModel.getRowCount();
-        historySummary.setText(count == 0
-                ? "No checks recorded for this service."
-                : count + (count == 1 ? " check recorded" : " checks recorded"));
+        historyFilter.setEnabled(service != null);
+        refreshHistory();
         String error = viewModel.getErrorMessage();
         errorLabel.setVisible(!error.isEmpty());
         errorLabel.setText(error.isEmpty() ? "" : "Error: " + error);
         errorLabel.setToolTipText(error.isEmpty() ? null : errorLabel.getText());
+    }
+
+    private void refreshHistory() {
+        HistoryFilter filter = (HistoryFilter) historyFilter.getSelectedItem();
+        List<HealthCheckResult> results = viewModel.getResults();
+        tableModel.setRowCount(0);
+        for (HealthCheckResult result : results) {
+            if (filter.matches(result.getOutcome())) {
+                tableModel.addRow(new Object[]{result.getTimestamp().toString(), result.getOutcome(),
+                        result.getResponseTimeMs().isPresent() ? result.getResponseTimeMs().getAsLong() : "",
+                        result.getMessage()});
+            }
+        }
+        int count = tableModel.getRowCount();
+        if (results.isEmpty()) {
+            historySummary.setText("No checks recorded for this service.");
+        } else if (count == 0) {
+            historySummary.setText("No matching checks among " + results.size() + " recorded.");
+        } else if (filter == HistoryFilter.ALL) {
+            historySummary.setText(count + (count == 1 ? " check recorded" : " checks recorded"));
+        } else {
+            historySummary.setText("Showing " + count + " of " + results.size() + " checks");
+        }
+    }
+
+    private enum HistoryFilter {
+        ALL("All outcomes", null),
+        PASSED("Passed", HealthCheckResult.Outcome.PASS),
+        FAILED("Failed", HealthCheckResult.Outcome.FAIL),
+        ERRORS("Monitoring errors", HealthCheckResult.Outcome.MONITORING_ERROR);
+
+        private final String label;
+        private final HealthCheckResult.Outcome outcome;
+
+        HistoryFilter(String label, HealthCheckResult.Outcome outcome) {
+            this.label = label;
+            this.outcome = outcome;
+        }
+
+        boolean matches(HealthCheckResult.Outcome candidate) {
+            return outcome == null || outcome == candidate;
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
     private static final class HistoryCellRenderer extends DefaultTableCellRenderer {

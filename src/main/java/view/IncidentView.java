@@ -30,6 +30,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.beans.PropertyChangeEvent;
 import java.util.LinkedHashMap;
@@ -50,6 +51,7 @@ public final class IncidentView extends JPanel {
     private final IncidentViewModel viewModel;
     private final JComboBox<SystemChoice> systems = new JComboBox<>();
     private final JButton refresh = SentinelStyle.secondaryButton("Refresh");
+    private final JButton jumpToRecovery = SentinelStyle.secondaryButton("Go to recovery");
     private final DefaultListModel<IncidentListItem> incidentItems = new DefaultListModel<>();
     private final JList<IncidentListItem> incidentList = new JList<>(incidentItems);
     private final JLabel status = new JLabel(" ");
@@ -62,11 +64,13 @@ public final class IncidentView extends JPanel {
     private final JTextArea impactText = section();
     private final JTextArea nextStepsText = section();
     private final RecoveryPanel recovery;
+    private final JPanel recoverySection;
     private final JTextArea historyText = section();
     private final JPanel details = new WidthTrackingPanel();
     private final JScrollPane detailsScroll = SentinelStyle.scroll(details);
 
     private InvestigateIncidentController controller;
+    private UUID displayedIncidentId;
     private boolean updating;
 
     public IncidentView(IncidentViewModel viewModel, RecoveryController recoveryController, RecoveryViewModel recoveryModel) {
@@ -77,8 +81,11 @@ public final class IncidentView extends JPanel {
 
         JPanel toolbar = SentinelStyle.card(new BorderLayout(10, 0));
         toolbar.add(SentinelStyle.fieldGroup("Monitored system", systems), BorderLayout.CENTER);
+        JPanel buttons = SentinelStyle.surface(new GridLayout(1, 0, 8, 0));
+        buttons.add(refresh);
+        buttons.add(jumpToRecovery);
         JPanel actions = SentinelStyle.surface(new BorderLayout());
-        actions.add(refresh, BorderLayout.SOUTH);
+        actions.add(buttons, BorderLayout.SOUTH);
         toolbar.add(actions, BorderLayout.EAST);
         add(toolbar, BorderLayout.NORTH);
 
@@ -104,7 +111,13 @@ public final class IncidentView extends JPanel {
         addDetail("Potential impact", impactText);
         addDetail("Next steps", nextStepsText);
         recovery = new RecoveryPanel(recoveryController, recoveryModel, this::refreshSelectedIncident);
-        addDetail("Recovery", recovery);
+        recoverySection = addDetail("Recovery", recovery);
+        recoverySection.setFocusable(true);
+        recoverySection.getAccessibleContext().setAccessibleName("Recovery");
+        jumpToRecovery.addActionListener(event -> {
+            detailsScroll.getVerticalScrollBar().setValue(recoverySection.getY());
+            recoverySection.requestFocusInWindow();
+        });
         addDetail("History", historyText);
         detailsScroll.getVerticalScrollBar().setUnitIncrement(16);
         detailsScroll.setMinimumSize(new Dimension(375, 120));
@@ -139,7 +152,8 @@ public final class IncidentView extends JPanel {
         incidentList.addListSelectionListener(event -> {
             IncidentListItem selected = incidentList.getSelectedValue();
             if (!updating && !event.getValueIsAdjusting() && selected != null) {
-                status.setText("Opening incident…");
+                showNoDetails("Opening incident…");
+                setStatus("Opening incident…");
                 recovery.select(selected.getIncidentId());
                 controller.openIncident(selected.getIncidentId());
             }
@@ -229,6 +243,8 @@ public final class IncidentView extends JPanel {
         if (selected == null || !selected.getIncidentId().equals(state.getIncidentId())) {
             return; // A response for an incident that is no longer selected.
         }
+        boolean changedIncident = !state.getIncidentId().equals(displayedIncidentId);
+        displayedIncidentId = state.getIncidentId();
         title.setText(state.getTitle());
         statusText.setText(state.getStatus() + "\n" + state.getTimeline());
         causeText.setText(state.getSuspectedCause());
@@ -239,7 +255,14 @@ public final class IncidentView extends JPanel {
         recovery.showDetails(state);
         historyText.setText(state.getHistory());
         setDetailsVisible(true);
-        SwingUtilities.invokeLater(() -> detailsScroll.getVerticalScrollBar().setValue(0));
+        jumpToRecovery.setEnabled(true);
+        if (changedIncident) {
+            SwingUtilities.invokeLater(() -> {
+                if (state.getIncidentId().equals(displayedIncidentId)) {
+                    detailsScroll.getVerticalScrollBar().setValue(0);
+                }
+            });
+        }
         setStatus("Showing incident details");
         // Opening an incident can move it from Open to Investigating, so refresh the row's status.
         if (!state.getStatus().equals(selected.getStatus())) {
@@ -248,6 +271,8 @@ public final class IncidentView extends JPanel {
     }
 
     private void showNoDetails(String message) {
+        displayedIncidentId = null;
+        jumpToRecovery.setEnabled(false);
         recovery.select(null);
         title.setText(message);
         setDetailsVisible(false);
@@ -317,11 +342,12 @@ public final class IncidentView extends JPanel {
         return text;
     }
 
-    private void addDetail(String heading, JComponent body) {
+    private JPanel addDetail(String heading, JComponent body) {
         JPanel card = SentinelStyle.section(heading, body);
         card.setAlignmentX(Component.LEFT_ALIGNMENT);
         details.add(card);
         details.add(Box.createVerticalStrut(8));
+        return card;
     }
 
     private static final class IncidentRowRenderer extends DefaultListCellRenderer {

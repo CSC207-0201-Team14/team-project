@@ -38,6 +38,7 @@ public final class MonitoringUiChecks {
             stopsObsoleteSessions();
             updatesTheSavedRoster();
             rendersHistoryAndControlsForTheSelectedService();
+            filtersOutcomesWithoutChangingServiceHistory();
         });
         presenterDeliversOnEdt();
         System.out.println("MonitoringUiChecks passed");
@@ -143,6 +144,61 @@ public final class MonitoringUiChecks {
                 "The current health remains readable without color");
         require(component(view, JLabel.class, label -> label.getText().equals("1 check recorded")) != null,
                 "The history footer reflects the number of displayed rows");
+    }
+
+    private static void filtersOutcomesWithoutChangingServiceHistory() {
+        MonitoringViewModel model = new MonitoringViewModel();
+        MonitoringView view = new MonitoringView(controller(new Sessions(), model), model);
+        JComboBox<?> filter = component(view, JComboBox.class, picker -> "monitorHistoryFilter".equals(picker.getName()));
+        JComboBox<?> services = component(view, JComboBox.class, picker -> "monitorService".equals(picker.getName()));
+        JTable history = component(view, JTable.class, table -> true);
+        require(!filter.isEnabled(), "An empty configuration has no history to filter");
+
+        UUID apiId = UUID.randomUUID();
+        UUID workerId = UUID.randomUUID();
+        view.showSystems(List.of(system(List.of(service(apiId, "/api", 2), service(workerId, "/worker", 2)))));
+        require(filter.isEnabled(), "Selecting a service makes the filter available");
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.PASS));
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.FAIL));
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.MONITORING_ERROR));
+        require(history.getRowCount() == 3, "All outcomes are visible by default");
+
+        chooseFilter(filter, "Failed");
+        require(history.getRowCount() == 1 && history.getValueAt(0, 1) == HealthCheckResult.Outcome.FAIL
+                        && model.getResults().size() == 3,
+                "A filter changes displayed rows while preserving recorded checks");
+        require(component(view, JLabel.class, label -> label.getText().equals("Showing 1 of 3 checks")) != null,
+                "The history count distinguishes matching rows from recorded checks");
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.FAIL));
+        require(history.getRowCount() == 2, "A new matching result appears with the active filter");
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.PASS));
+        require(history.getRowCount() == 2, "New nonmatching results remain out of the filtered table");
+
+        model.showResult(observation(workerId, HealthCheckResult.Outcome.PASS));
+        services.setSelectedIndex(1);
+        require(history.getRowCount() == 0 && model.getResults().size() == 1,
+                "Changing service preserves the filter and uses only the new selection's history");
+        require(component(view, JLabel.class, label -> label.getText().equals("No matching checks among 1 recorded.")) != null,
+                "A filter with no matches explains that recorded checks still exist");
+
+        chooseFilter(filter, "All outcomes");
+        require(history.getRowCount() == 1 && history.getValueAt(0, 1) == HealthCheckResult.Outcome.PASS,
+                "Clearing the filter restores the recorded check");
+        services.setSelectedIndex(0);
+        chooseFilter(filter, "Monitoring errors");
+        require(history.getRowCount() == 1
+                        && history.getValueAt(0, 1) == HealthCheckResult.Outcome.MONITORING_ERROR,
+                "Monitoring errors can be inspected separately from failed responses");
+    }
+
+    private static void chooseFilter(JComboBox<?> filter, String label) {
+        for (int index = 0; index < filter.getItemCount(); index++) {
+            if (filter.getItemAt(index).toString().equals(label)) {
+                filter.setSelectedIndex(index);
+                return;
+            }
+        }
+        throw new AssertionError("Missing history filter " + label);
     }
 
     private static void presenterDeliversOnEdt() throws Exception {

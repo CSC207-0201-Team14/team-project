@@ -39,9 +39,11 @@ public final class IncidentUiChecks {
         Selection requests = new Selection();
         view.connect(new InvestigateIncidentController(requests));
         JButton refresh = find(view, JButton.class, button -> button.getText().equals("Refresh"));
+        JButton shortcut = find(view, JButton.class, button -> button.getText().equals("Go to recovery"));
         JLabel evidenceHeading = find(view, JLabel.class, label -> label.getText().equals("Evidence"));
         JButton progress = find(view, JButton.class, button -> button.getText().equals("Check recovery progress"));
-        check(!refresh.isEnabled() && !visibleIn(view, evidenceHeading) && !visibleIn(view, progress),
+        check(!refresh.isEnabled() && !shortcut.isEnabled()
+                        && !visibleIn(view, evidenceHeading) && !visibleIn(view, progress),
                 "An empty roster hides incident details and disables Refresh");
 
         UUID system = UUID.randomUUID();
@@ -63,15 +65,23 @@ public final class IncidentUiChecks {
         check(visibleIn(view, evidenceHeading) && visibleIn(view, evidence)
                         && evidence.getLineWrap() && !evidence.isEditable(),
                 "The selected incident displays its evidence as wrapping, read-only text");
-        check(visibleIn(view, progress) && progress.isEnabled(),
+        check(visibleIn(view, progress) && progress.isEnabled() && shortcut.isEnabled(),
                 "Recovery is available alongside the selected unresolved incident");
 
         requests.incidentId = null;
         refresh.doClick(0);
         check(system.equals(requests.systemId) && second.equals(requests.incidentId),
                 "Refresh reloads the list and the selected incident");
+        incidents.setSelectedIndex(0);
+        check(first.equals(requests.incidentId) && !shortcut.isEnabled() && !visibleIn(view, progress),
+                "Switching rows hides the previous recovery card until the new incident loads");
+        model.setDetails(details(second, "A late response from the previous incident."));
+        check(!shortcut.isEnabled(), "A late response cannot enable the shortcut for the wrong incident");
+        model.setDetails(details(first, "Current incident evidence."));
+        check(shortcut.isEnabled() && visibleIn(view, progress),
+                "The shortcut becomes available when the requested incident is displayed");
         model.setIncidents(List.of());
-        check(!visibleIn(view, evidenceHeading) && !visibleIn(view, progress),
+        check(!shortcut.isEnabled() && !visibleIn(view, evidenceHeading) && !visibleIn(view, progress),
                 "A removed incident clears the evidence and recovery controls");
     }
 
