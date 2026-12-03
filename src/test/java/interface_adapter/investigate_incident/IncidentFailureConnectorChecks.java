@@ -8,6 +8,7 @@ import entity.MonitoringTarget;
 import entity.Service;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -15,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import support.TestData;
 import use_case.configure_monitored_system.ConfigurationLoadResult;
 import use_case.configure_monitored_system.ConfigurationRepository;
@@ -144,11 +146,21 @@ public final class IncidentFailureConnectorChecks {
 
         @Override
         public List<HealthCheckResult> findByServiceId(UUID id) {
+            throw new AssertionError("Incident delivery must use a bounded history query");
+        }
+
+        @Override
+        public List<HealthCheckResult> findByServiceIdBetween(UUID id, Instant earliest, Instant latest) {
+            check(earliest.equals(at(5)) && latest.equals(at(20)),
+                    "The query must use the configured inclusive evidence window");
             reads.add(id);
             if (id.equals(unreadable)) {
                 throw new ObservationStoreException("Cannot read history", null);
             }
-            return results.getOrDefault(id, List.of());
+            return results.getOrDefault(id, List.of()).stream()
+                    .filter(result -> !result.getTimestamp().isBefore(earliest)
+                            && !result.getTimestamp().isAfter(latest))
+                    .collect(Collectors.toUnmodifiableList());
         }
 
         @Override public void save(HealthCheckResult result) { throw new AssertionError(); }

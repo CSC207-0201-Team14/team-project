@@ -730,7 +730,7 @@ public final class RecoveryInteractorChecks {
         }
     }
 
-    /** In-memory UC2 store: full history per service, oldest first, as ObservationStore documents. */
+    /** Rejects full scans so recovery scenarios exercise the bounded-query contract. */
     private static final class FakeObservations implements ObservationStore {
         final List<HealthCheckResult> results = new ArrayList<>();
         ObservationStoreException failure;
@@ -753,10 +753,17 @@ public final class RecoveryInteractorChecks {
 
         @Override
         public List<HealthCheckResult> findByServiceId(UUID serviceId) {
+            throw new AssertionError("Recovery must use a bounded history query");
+        }
+
+        @Override
+        public List<HealthCheckResult> findByServiceIdBetween(UUID serviceId, Instant earliest, Instant latest) {
             if (failure != null) {
                 throw failure;
             }
             return results.stream().filter(result -> result.getServiceId().equals(serviceId))
+                    .filter(result -> !result.getTimestamp().isBefore(earliest)
+                            && !result.getTimestamp().isAfter(latest))
                     .sorted(Comparator.comparing(HealthCheckResult::getTimestamp))
                     .collect(Collectors.toList());
         }
