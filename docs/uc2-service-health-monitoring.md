@@ -16,7 +16,8 @@ UC2 lets a developer monitor saved services and inspect the evidence behind thei
 5. Deliver threshold-crossing failure events to UC3, retaining unconfirmed events for retry.
 6. Show observations and evaluated health, and allow the developer to stop monitoring.
 
-The Monitor tab starts one selected service at a time; multiple service sessions can coexist.
+The Monitor tab can start one selected service or start all saved services in the selected system.
+Multiple service sessions can coexist. **Stop all** stops active sessions across every system.
 Monitoring does not automatically restart when the application opens. UC1 remains the source of saved
 configuration. UC3 owns incident investigation and correlation; UC4 owns recovery operations and
 resolution verification. UC2 provides observations to those use cases without executing recovery.
@@ -119,6 +120,7 @@ classDiagram
         <<interface>>
         +startMonitoring(Service)
         +stopMonitoring(UUID)
+        +startAll(List~Service~) MonitoringStartResult
         +stopAll()
         +isMonitoring(UUID) boolean
     }
@@ -267,6 +269,23 @@ sequenceDiagram
     Sessions->>Scheduler: cancel future executions
     Note over Scheduler,Input: An already running check is allowed to finish
 ```
+
+### Start all in a selected system
+
+**Start all** passes the selected system's saved service list to `MonitoringController`. The
+`MonitoringSessionInteractor` walks that list, skipping service IDs with active tasks. Each stopped
+service gets a scheduling attempt. A rejected attempt leaves that service stopped and the interactor
+continues with the remaining services.
+
+The batch result contains the services successfully started and counts for existing sessions and
+failed starts. The controller records the exact snapshots that started, then the view displays the
+three counts. The button is available if the selected system has at least one stopped service.
+Changing or removing one of those snapshots later stops its affected session through the same
+configuration reconciliation as an individually started service.
+
+The scheduler uses one thread. Starting several services queues their initial checks back to back,
+and a slow check delays the other checks on that thread. **Start all** applies to the selected system.
+The **Stop all** tooltip explains that stopping applies across all systems.
 
 ## Health rules and event identity
 
@@ -457,7 +476,7 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | `MonitoringInteractorChecks` | Save-before-presentation and storage errors. |
 | `FailureDeliveryChecks` | Pending retry, stable identity, confirmation and missed crossings after history-read failures. |
 | `HealthStateEvaluatorChecks` | Failure/recovery thresholds, monitoring errors and historical event counts. |
-| `MonitoringSessionChecks` | Duplicate starts, scheduled failures, cancellation and restart. |
+| `MonitoringSessionChecks` | Duplicate starts, partial batch failures, scheduled check failures, cancellation and restart. |
 | `HttpHealthCheckerChecks` | Local HTTP success/failure, timeout and fixed-clock timestamps. |
 | `ObservationStoreChecks`, `ObservationLookupChecks` | In-memory history and scoped lookup contracts. |
 | `JsonObservationStoreChecks` | Restart round-trips, ordering, scoped snapshots, corruption, identity conflicts and concurrent access. |

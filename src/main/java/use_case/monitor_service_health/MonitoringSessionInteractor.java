@@ -2,7 +2,9 @@ package use_case.monitor_service_health;
 
 import entity.Service;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -35,23 +37,45 @@ public final class MonitoringSessionInteractor
             return;
         }
 
-        AtomicBoolean active = new AtomicBoolean(true);
+        try {
+            schedule(service);
+        } catch (RuntimeException exception) {
+            output.presentError("Could not start monitoring: " + exception.getMessage());
+        }
+    }
 
+    @Override
+    public synchronized MonitoringStartResult startAll(List<Service> services) {
+        List<Service> requested = List.copyOf(services);
+        List<Service> started = new ArrayList<>();
+        int alreadyRunning = 0;
+        int failed = 0;
+        for (Service service : requested) {
+            if (sessions.containsKey(service.getId())) {
+                alreadyRunning++;
+                continue;
+            }
+            try {
+                schedule(service);
+                started.add(service);
+            } catch (RuntimeException exception) {
+                failed++;
+            }
+        }
+        return new MonitoringStartResult(started, alreadyRunning, failed);
+    }
+
+    private void schedule(Service service) {
+        AtomicBoolean active = new AtomicBoolean(true);
         try {
             MonitoringTask task = scheduler.schedule(
                     () -> checkSafely(service, active),
                     service.getMonitoringPolicy().getCheckInterval()
             );
-
-            sessions.put(
-                    service.getId(),
-                    new ActiveMonitoring(active, task)
-            );
+            sessions.put(service.getId(), new ActiveMonitoring(active, task));
         } catch (RuntimeException exception) {
             active.set(false);
-            output.presentError(
-                    "Could not start monitoring: " + exception.getMessage()
-            );
+            throw exception;
         }
     }
 

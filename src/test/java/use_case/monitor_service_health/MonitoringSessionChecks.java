@@ -115,7 +115,73 @@ public final class MonitoringSessionChecks {
         session.stopMonitoring(service.getId());
         session.stopAll();
 
+        startsBatchAndKeepsGoingAfterARejection();
         System.out.println("MonitoringSessionChecks passed");
+    }
+
+    private static void startsBatchAndKeepsGoingAfterARejection() {
+        UUID system = UUID.randomUUID();
+        Service alreadyRunning = batchService(system, "Existing", 2);
+        Service rejected = batchService(system, "Rejected", 3);
+        Service next = batchService(system, "Next", 4);
+        Service last = batchService(system, "Last", 5);
+        List<UUID> checked = new ArrayList<>();
+        List<Duration> scheduled = new ArrayList<>();
+        List<Runnable> callbacks = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        MonitoringScheduler scheduler = (check, interval) -> {
+            scheduled.add(interval);
+            callbacks.add(check);
+            if (interval.equals(rejected.getMonitoringPolicy().getCheckInterval())) {
+                throw new IllegalStateException("Simulated scheduling failure");
+            }
+            return () -> { };
+        };
+        MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override
+            public void presentCheckResult(HealthCheckResult result) { }
+
+            @Override
+            public void presentError(String message) {
+                errors.add(message);
+            }
+
+            @Override
+            public void presentHealth(entity.ServiceHealth health) { }
+        };
+        MonitoringSessionInputBoundary sessions =
+                new MonitoringSessionInteractor(service -> checked.add(service.getId()), scheduler, output);
+
+        sessions.startMonitoring(alreadyRunning);
+        MonitoringStartResult batch = sessions.startAll(List.of(alreadyRunning, rejected, next, next, last));
+        require(batch.getStartedServices().equals(List.of(next, last)),
+                "A rejected service must not stop scheduling later services");
+        require(batch.getAlreadyRunningCount() == 2 && batch.getFailedCount() == 1,
+                "The result distinguishes existing sessions, duplicate IDs and scheduling failures");
+        require(scheduled.equals(List.of(Duration.ofSeconds(2), Duration.ofSeconds(3), Duration.ofSeconds(4),
+                        Duration.ofSeconds(5))),
+                "Each successful service is scheduled once, with its own interval");
+        require(!sessions.isMonitoring(rejected.getId()) && sessions.isMonitoring(last.getId())
+                        && errors.isEmpty(),
+                "A rejected service remains stopped and its failure is reported in the batch result");
+
+        callbacks.forEach(Runnable::run);
+        require(checked.equals(List.of(alreadyRunning.getId(), next.getId(), last.getId())),
+                "A callback retained by a scheduler after it rejects a request must remain inactive");
+
+        MonitoringStartResult repeat = sessions.startAll(List.of(alreadyRunning, next, last));
+        require(repeat.getStartedServices().isEmpty() && repeat.getAlreadyRunningCount() == 3
+                        && repeat.getFailedCount() == 0 && scheduled.size() == 4,
+                "Repeating a fully started batch does not add tasks");
+        MonitoringStartResult empty = sessions.startAll(List.of());
+        require(empty.getStartedServices().isEmpty() && empty.getAlreadyRunningCount() == 0
+                        && empty.getFailedCount() == 0 && scheduled.size() == 4,
+                "A batch with no services does not reach the scheduler");
+    }
+
+    private static Service batchService(UUID system, String name, long interval) {
+        return new Service(UUID.randomUUID(), system, name, MonitoringTarget.docker(name),
+                new MonitoringPolicy(Duration.ofSeconds(interval), Duration.ofSeconds(1), 2, 2));
     }
 
     private static final class FakeScheduler implements MonitoringScheduler {

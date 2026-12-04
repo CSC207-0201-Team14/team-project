@@ -6,6 +6,7 @@ import entity.Service;
 import use_case.monitor_service_health.MonitoringInputBoundary;
 import use_case.monitor_service_health.MonitoringOutputBoundary;
 import use_case.monitor_service_health.MonitoringSessionInputBoundary;
+import use_case.monitor_service_health.MonitoringStartResult;
 
 import javax.swing.SwingWorker;
 import java.util.HashMap;
@@ -60,6 +61,14 @@ public final class MonitoringController {
             activeServices.putIfAbsent(service.getId(), service);
         }
         return started;
+    }
+
+    public MonitoringStartResult startAll(List<Service> services) {
+        MonitoringStartResult result = sessions.startAll(services);
+        for (Service service : result.getStartedServices()) {
+            activeServices.putIfAbsent(service.getId(), service);
+        }
+        return result;
     }
 
     public boolean isMonitoring(UUID serviceId) {

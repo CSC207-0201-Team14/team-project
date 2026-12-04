@@ -6,6 +6,7 @@ import entity.Service;
 import interface_adapter.monitor_service_health.MonitoringController;
 import interface_adapter.monitor_service_health.MonitoringViewModel;
 import interface_adapter.monitor_service_health.MonitoringViewModel.HistoryFilter;
+import use_case.monitor_service_health.MonitoringStartResult;
 import view.SentinelStyle;
 
 import javax.swing.BoxLayout;
@@ -15,6 +16,7 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -22,6 +24,7 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
@@ -42,6 +45,7 @@ public final class MonitoringView extends JPanel {
     private final JComboBox<Service> servicePicker = new JComboBox<>();
     private final JButton checkButton = SentinelStyle.secondaryButton("Check once");
     private final JButton startButton = SentinelStyle.primaryButton("Start");
+    private final JButton startAllButton = SentinelStyle.secondaryButton("Start all");
     private final JButton stopButton = SentinelStyle.secondaryButton("Stop");
     private final JButton stopAllButton = SentinelStyle.secondaryButton("Stop all");
     private final JLabel statusLabel = new JLabel("No service selected");
@@ -100,6 +104,18 @@ public final class MonitoringView extends JPanel {
                 refresh();
             }
         });
+        startAllButton.setToolTipText("Start monitoring every saved service in the selected system.");
+        startAllButton.addActionListener(event -> {
+            MonitoredSystem system = selectedSystem();
+            if (system != null) {
+                MonitoringStartResult result = controller.startAll(system.getServices());
+                showNotice(result.getStartedServices().size() + " started, "
+                        + result.getAlreadyRunningCount() + " already running, "
+                        + result.getFailedCount() + " failed to start.",
+                        result.getFailedCount() > 0 ? SentinelStyle.WARNING : SentinelStyle.MUTED);
+                refresh();
+            }
+        });
         stopButton.addActionListener(event -> {
             Service selected = selectedService();
             if (selected != null) {
@@ -107,6 +123,7 @@ public final class MonitoringView extends JPanel {
                 refresh();
             }
         });
+        stopAllButton.setToolTipText("Stop monitoring services in every system.");
         stopAllButton.addActionListener(event -> {
             controller.stopAll();
             refresh();
@@ -127,6 +144,7 @@ public final class MonitoringView extends JPanel {
         JPanel actions = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 6, 0));
         actions.add(checkButton);
         actions.add(startButton);
+        actions.add(startAllButton);
         actions.add(stopButton);
         actions.add(stopAllButton);
 
@@ -143,17 +161,17 @@ public final class MonitoringView extends JPanel {
         JPanel messages = SentinelStyle.surface(new BorderLayout());
         messages.setLayout(new BoxLayout(messages, BoxLayout.Y_AXIS));
         targetLabel.setForeground(SentinelStyle.MUTED);
-        noticeLabel.setForeground(SentinelStyle.WARNING);
         errorLabel.setForeground(SentinelStyle.ERROR);
         messages.add(targetLabel);
         messages.add(noticeLabel);
         messages.add(errorLabel);
-        noticeLabel.setVisible(false);
 
         JPanel toolbar = SentinelStyle.card(new BorderLayout(0, 10));
         toolbar.add(choices, BorderLayout.NORTH);
         toolbar.add(controls, BorderLayout.CENTER);
         toolbar.add(messages, BorderLayout.SOUTH);
+        // BorderLayout gives the toolbar its preferred height even at the window minimum.
+        toolbar.setMinimumSize(new Dimension(toolbar.getMinimumSize().width, toolbar.getPreferredSize().height));
         return toolbar;
     }
 
@@ -181,7 +199,10 @@ public final class MonitoringView extends JPanel {
         JPanel filters = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 0, 0));
         filters.add(SentinelStyle.fieldGroup("Filter results", historyFilter));
         results.add(filters, BorderLayout.NORTH);
-        results.add(SentinelStyle.scroll(table), BorderLayout.CENTER);
+        JScrollPane scroll = SentinelStyle.scroll(table);
+        int minimumTableHeight = table.getTableHeader().getPreferredSize().height + 3 * table.getRowHeight();
+        scroll.setMinimumSize(new Dimension(scroll.getMinimumSize().width, minimumTableHeight));
+        results.add(scroll, BorderLayout.CENTER);
         historySummary.setForeground(SentinelStyle.MUTED);
         results.add(historySummary, BorderLayout.SOUTH);
         return SentinelStyle.section("Check history", results);
@@ -189,7 +210,7 @@ public final class MonitoringView extends JPanel {
 
     /** Updates the complete saved roster on the EDT, preserving the selection by ID. */
     public void showSystems(List<MonitoredSystem> configured) {
-        MonitoredSystem previousSystem = (MonitoredSystem) systemPicker.getSelectedItem();
+        MonitoredSystem previousSystem = selectedSystem();
         Service previousService = selectedService();
         UUID systemId = previousSystem == null ? null : previousSystem.getId();
         UUID serviceId = previousService == null ? null : previousService.getId();
@@ -197,9 +218,8 @@ public final class MonitoringView extends JPanel {
         int stopped = controller.reconcileServices(systems.stream()
                 .flatMap(system -> system.getServices().stream()).collect(Collectors.toList()));
         if (stopped > 0) {
-            noticeLabel.setVisible(true);
-            noticeLabel.setText("Configuration changed: stopped " + stopped
-                    + " monitoring session(s). Select a service and Start again.");
+            showNotice("Configuration changed. Stopped " + stopped + (stopped == 1 ? " session." : " sessions.")
+                    + " Use Start or Start all to resume.", SentinelStyle.WARNING);
         }
         updatingPickers = true;
         try {
@@ -232,7 +252,7 @@ public final class MonitoringView extends JPanel {
         updatingPickers = true;
         try {
             servicePicker.removeAllItems();
-            MonitoredSystem system = (MonitoredSystem) systemPicker.getSelectedItem();
+            MonitoredSystem system = selectedSystem();
             if (system != null) {
                 for (Service service : system.getServices()) {
                     servicePicker.addItem(service);
@@ -248,6 +268,15 @@ public final class MonitoringView extends JPanel {
             updatingPickers = false;
         }
         selectService();
+    }
+
+    private void showNotice(String text, Color color) {
+        noticeLabel.setForeground(color);
+        noticeLabel.setText(text);
+    }
+
+    private MonitoredSystem selectedSystem() {
+        return (MonitoredSystem) systemPicker.getSelectedItem();
     }
 
     private Service selectedService() {
@@ -290,6 +319,9 @@ public final class MonitoringView extends JPanel {
         boolean running = service != null && controller.isMonitoring(service.getId());
         checkButton.setEnabled(service != null && !running);
         startButton.setEnabled(service != null && !running);
+        MonitoredSystem currentSystem = selectedSystem();
+        startAllButton.setEnabled(currentSystem != null && currentSystem.getServices().stream()
+                .anyMatch(candidate -> !controller.isMonitoring(candidate.getId())));
         stopButton.setEnabled(running);
         stopAllButton.setEnabled(systems.stream().flatMap(system -> system.getServices().stream())
                 .anyMatch(candidate -> controller.isMonitoring(candidate.getId())));
@@ -312,8 +344,8 @@ public final class MonitoringView extends JPanel {
         targetLabel.setToolTipText(service == null ? null : targetLabel.getText());
         historyFilter.setEnabled(service != null);
         String error = viewModel.getErrorMessage();
-        errorLabel.setVisible(!error.isEmpty());
-        errorLabel.setText(error.isEmpty() ? "" : "Error: " + error);
+        // Keep a line for errors so displaying one does not shrink the history viewport.
+        errorLabel.setText(error.isEmpty() ? " " : "Error: " + error);
         errorLabel.setToolTipText(error.isEmpty() ? null : errorLabel.getText());
     }
 
