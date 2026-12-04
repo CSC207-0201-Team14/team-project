@@ -76,7 +76,8 @@ public final class RecoveryUiChecks {
             require(!button(panel.get(), "Confirm operation").isEnabled(),
                     "A late preview cannot authorize a replaced recommendation on the same incident");
             pending.work = new CompletableFuture<>();
-            recoveryModel.addListener(event -> deliveredOnEdt.set(SwingUtilities.isEventDispatchThread()));
+            recoveryModel.addPropertyChangeListener(event -> deliveredOnEdt.set(
+                    RecoveryViewModel.RESULT.equals(event.getPropertyName()) && SwingUtilities.isEventDispatchThread()));
             controller.history(incidentId);
         });
         presenter.presentVerification(new VerificationResult(incidentId,
@@ -96,7 +97,7 @@ public final class RecoveryUiChecks {
         AtomicBoolean deliveredAfterClose = new AtomicBoolean();
         SwingUtilities.invokeAndWait(() -> {
             pending.work = new CompletableFuture<>();
-            recoveryModel.addListener(event -> deliveredAfterClose.set(true));
+            recoveryModel.addPropertyChangeListener(event -> deliveredAfterClose.set(true));
             controller.history(incidentId);
             drained.set(controller.stopAccepting());
             require(!drained.get().toCompletableFuture().isDone(), "Shutdown waits for accepted work");
@@ -104,7 +105,19 @@ public final class RecoveryUiChecks {
         pending.work.complete(null);
         drained.get().toCompletableFuture().join();
         SwingUtilities.invokeAndWait(() -> require(!deliveredAfterClose.get(), "Closed UI discards the response"));
+        SwingUtilities.invokeAndWait(() -> keepsResolvedIncidentsReadOnly(panel.get()));
         System.out.println("UC4 Swing adapter checks passed");
+    }
+
+    private static void keepsResolvedIncidentsReadOnly(RecoveryPanel panel) {
+        panel.showDetails(new IncidentDetailsState(UUID.randomUUID(), "", "Resolved", "", "", "", "", "", "",
+                List.of(new RecoveryChoice(UUID.randomUUID(), "Recover DB")), "", ""));
+        for (String label : List.of("Preview", "Confirm operation", "I applied a manual fix", "Check recovery progress")) {
+            require(!button(panel, label).isEnabled(), label + " is disabled for a resolved incident");
+        }
+        require(button(panel, "Recovery history").isEnabled(), "Resolved incident history remains accessible");
+        panel.select(null);
+        require(!button(panel, "Recovery history").isEnabled(), "No selection has no recovery history");
     }
 
     private static IncidentDetailsState details(UUID id, List<RecoveryChoice> choices) {

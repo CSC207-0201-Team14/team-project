@@ -6,6 +6,7 @@ import entity.MonitoringTarget;
 import entity.Service;
 import interface_adapter.configuration.ConfigurationController;
 import interface_adapter.configuration.ConfigurationPresenter;
+import interface_adapter.configuration.ConfigurationViewModel;
 import interface_adapter.investigate_incident.IncidentPresenter;
 import interface_adapter.investigate_incident.IncidentViewModel;
 import interface_adapter.investigate_incident.InvestigateIncidentController;
@@ -129,7 +130,8 @@ public final class ConfigurationSharingChecks {
         private JComboBox<?> incidentSystems;
 
         void wire(Sentinel app, JsonConfigurationRepository repository) {
-            ConfigurationView configure = new ConfigurationView();
+            ConfigurationViewModel configurationModel = new ConfigurationViewModel();
+            new ConfigurationView(configurationModel);
             IncidentViewModel incidentModel = new IncidentViewModel();
             RecoveryViewModel recoveryModel = new RecoveryViewModel();
             // No recovery actions are invoked in this check.
@@ -149,8 +151,8 @@ public final class ConfigurationSharingChecks {
             JLabel incidentSystemLabel = find(incidents, JLabel.class, label -> "Monitored system".equals(label.getText()));
             incidentSystems = (JComboBox<?>) incidentSystemLabel.getLabelFor();
 
-            ConfigurationPresenter presenter = new ConfigurationPresenter(
-                    Sentinel.sharedSystemList(configure, incidents, monitor));
+            Sentinel.shareConfiguration(configurationModel, incidents, monitor);
+            ConfigurationPresenter presenter = new ConfigurationPresenter(configurationModel);
             configuration = new ConfigurationController(new ConfigurationInteractor(repository, presenter), Runnable::run);
         }
 

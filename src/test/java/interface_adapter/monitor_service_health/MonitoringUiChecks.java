@@ -10,28 +10,40 @@ import entity.ServiceHealth;
 import use_case.monitor_service_health.MonitoringSessionInputBoundary;
 import view.monitor_service_health.MonitoringView;
 
+import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.beans.PropertyChangeListener;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Queue;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 /** Headless checks for service-specific display, configuration updates and EDT delivery. */
 public final class MonitoringUiChecks {
     private static final UUID SYSTEM_ID = UUID.randomUUID();
 
     public static void main(String[] args) throws Exception {
+        presenterUsesInjectedExecutor();
         SwingUtilities.invokeAndWait(() -> {
             keepsResultsWithTheirService();
             stopsObsoleteSessions();
             updatesTheSavedRoster();
+            rendersHistoryAndControlsForTheSelectedService();
+            filtersOutcomesWithoutChangingServiceHistory();
         });
         presenterDeliversOnEdt();
         System.out.println("MonitoringUiChecks passed");
@@ -87,7 +99,7 @@ public final class MonitoringUiChecks {
         Service first = service(UUID.randomUUID(), "/first", 2);
         Service second = service(UUID.randomUUID(), "/second", 2);
         view.showSystems(List.of(system(List.of(first, second))));
-        JComboBox<?> services = (JComboBox<?>) find(view, "monitorService");
+        JComboBox<?> services = component(view, JComboBox.class, picker -> "monitorService".equals(picker.getName()));
         require(services.getItemCount() == 2, "Both saved services must be selectable");
         services.setSelectedIndex(1);
         HealthCheckResult pass = observation(second.getId(), HealthCheckResult.Outcome.PASS);
@@ -101,6 +113,127 @@ public final class MonitoringUiChecks {
         view.showSavedSystem(system(List.of()));
         require(services.getItemCount() == 0 && model.getResults().isEmpty(),
                 "Removing every service must clear the selected display");
+    }
+
+    private static void rendersHistoryAndControlsForTheSelectedService() {
+        Sessions sessions = new Sessions();
+        MonitoringViewModel model = new MonitoringViewModel();
+        MonitoringController controller = controller(sessions, model);
+        MonitoringView view = new MonitoringView(controller, model);
+        JButton checkOnce = component(view, JButton.class, button -> button.getText().equals("Check once"));
+        JButton start = component(view, JButton.class, button -> button.getText().equals("Start"));
+        JButton stop = component(view, JButton.class, button -> button.getText().equals("Stop"));
+        JTable history = component(view, JTable.class, table -> true);
+        require(!checkOnce.isEnabled() && !start.isEnabled() && history.getRowCount() == 0,
+                "A blank configuration gives an empty history and no monitoring actions");
+
+        Service service = service(UUID.randomUUID(), "/health", 2);
+        view.showSystems(List.of(system(List.of(service))));
+        require(checkOnce.isEnabled() && start.isEnabled() && !stop.isEnabled(),
+                "The start and one-off actions are available for a selected, stopped service");
+        start.doClick(0);
+        require(sessions.isMonitoring(service.getId()) && !checkOnce.isEnabled() && stop.isEnabled(),
+                "An active session enables Stop and disables one-off checks");
+        stop.doClick(0);
+        require(!sessions.isMonitoring(service.getId()) && checkOnce.isEnabled() && !stop.isEnabled(),
+                "Stopping restores the one-off and start actions");
+
+        HealthCheckResult failed = observation(service.getId(), HealthCheckResult.Outcome.FAIL);
+        model.showResult(failed);
+        model.showHealth(ServiceHealth.evaluated(HealthStatus.UNHEALTHY, failed));
+        require(history.getRowCount() == 1 && history.getValueAt(0, 1) == HealthCheckResult.Outcome.FAIL,
+                "The result is shown as text in the history");
+        JComponent result = (JComponent) history.prepareRenderer(history.getCellRenderer(0, 1), 0, 1);
+        require("FAIL".equals(result.getToolTipText()), "The result tooltip preserves the full outcome");
+        require(component(view, JLabel.class, label -> label.getText().equals("Health: UNHEALTHY")) != null,
+                "The current health remains readable without color");
+        require(component(view, JLabel.class, label -> label.getText().equals("1 check recorded")) != null,
+                "The history footer reflects the number of displayed rows");
+    }
+
+    private static void filtersOutcomesWithoutChangingServiceHistory() {
+        MonitoringViewModel model = new MonitoringViewModel();
+        MonitoringView view = new MonitoringView(controller(new Sessions(), model), model);
+        JComboBox<?> filter = component(view, JComboBox.class, picker -> "monitorHistoryFilter".equals(picker.getName()));
+        JComboBox<?> services = component(view, JComboBox.class, picker -> "monitorService".equals(picker.getName()));
+        JTable history = component(view, JTable.class, table -> true);
+        require(!filter.isEnabled(), "An empty configuration has no history to filter");
+
+        UUID apiId = UUID.randomUUID();
+        UUID workerId = UUID.randomUUID();
+        view.showSystems(List.of(system(List.of(service(apiId, "/api", 2), service(workerId, "/worker", 2)))));
+        require(filter.isEnabled(), "Selecting a service makes the filter available");
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.PASS));
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.FAIL));
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.MONITORING_ERROR));
+        require(history.getRowCount() == 3, "All outcomes are visible by default");
+
+        chooseFilter(filter, "Failed");
+        require(history.getRowCount() == 1 && history.getValueAt(0, 1) == HealthCheckResult.Outcome.FAIL
+                        && model.getResults().size() == 3,
+                "A filter changes displayed rows while preserving recorded checks");
+        require(component(view, JLabel.class, label -> label.getText().equals("Showing 1 of 3 checks")) != null,
+                "The history count distinguishes matching rows from recorded checks");
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.FAIL));
+        require(history.getRowCount() == 2, "A new matching result appears with the active filter");
+        model.showResult(observation(apiId, HealthCheckResult.Outcome.PASS));
+        require(history.getRowCount() == 2, "New nonmatching results remain out of the filtered table");
+
+        model.showResult(observation(workerId, HealthCheckResult.Outcome.PASS));
+        services.setSelectedIndex(1);
+        require(history.getRowCount() == 0 && model.getResults().size() == 1,
+                "Changing service preserves the filter and uses only the new selection's history");
+        require(component(view, JLabel.class, label -> label.getText().equals("No matching checks among 1 recorded.")) != null,
+                "A filter with no matches explains that recorded checks still exist");
+
+        chooseFilter(filter, "All outcomes");
+        require(history.getRowCount() == 1 && history.getValueAt(0, 1) == HealthCheckResult.Outcome.PASS,
+                "Clearing the filter restores the recorded check");
+        services.setSelectedIndex(0);
+        chooseFilter(filter, "Monitoring errors");
+        require(history.getRowCount() == 1
+                        && history.getValueAt(0, 1) == HealthCheckResult.Outcome.MONITORING_ERROR,
+                "Monitoring errors can be inspected separately from failed responses");
+    }
+
+    private static void chooseFilter(JComboBox<?> filter, String label) {
+        for (int index = 0; index < filter.getItemCount(); index++) {
+            if (filter.getItemAt(index).toString().equals(label)) {
+                filter.setSelectedIndex(index);
+                return;
+            }
+        }
+        throw new AssertionError("Missing history filter " + label);
+    }
+
+    private static void presenterUsesInjectedExecutor() {
+        MonitoringViewModel model = new MonitoringViewModel();
+        Queue<Runnable> pending = new ArrayDeque<>();
+        MonitoringPresenter presenter = new MonitoringPresenter(model, pending::add);
+        List<String> events = new ArrayList<>();
+        PropertyChangeListener listener = event -> events.add(event.getPropertyName());
+        model.addPropertyChangeListener(listener);
+
+        UUID id = UUID.randomUUID();
+        model.selectService(id);
+        var result = observation(id, HealthCheckResult.Outcome.PASS);
+        presenter.presentCheckResult(result);
+        presenter.presentHealth(ServiceHealth.evaluated(HealthStatus.HEALTHY, result));
+        presenter.presentError("Test error");
+        require(events.equals(List.of(MonitoringViewModel.SELECTION)) && model.getResults().isEmpty(),
+                "Presentation waits for the injected executor");
+        while (!pending.isEmpty()) {
+            pending.remove().run();
+        }
+        require(events.equals(List.of(MonitoringViewModel.SELECTION, MonitoringViewModel.RESULT,
+                        MonitoringViewModel.HEALTH, MonitoringViewModel.ERROR)),
+                "Observers receive named events when the executor runs");
+        require(model.getResults().equals(List.of(result)) && model.getHealthStatus() == HealthStatus.HEALTHY,
+                "The injected executor can publish the result and health without Swing");
+        model.removePropertyChangeListener(listener);
+        model.setHistoryFilter(MonitoringViewModel.HistoryFilter.FAILED);
+        require(events.size() == 4 && model.getFilteredResults().isEmpty() && model.getResultCount() == 1,
+                "Filtering lives in the model and removing a listener stops notifications");
     }
 
     private static void presenterDeliversOnEdt() throws Exception {
@@ -146,15 +279,15 @@ public final class MonitoringUiChecks {
                 outcome, OptionalLong.empty(), outcome.name());
     }
 
-    private static Component find(Container parent, String name) {
+    private static <T extends Component> T component(Container parent, Class<T> type, Predicate<T> matches) {
         for (Component child : parent.getComponents()) {
-            if (name.equals(child.getName())) {
-                return child;
+            if (type.isInstance(child) && matches.test(type.cast(child))) {
+                return type.cast(child);
             }
             if (child instanceof Container) {
-                Component found = find((Container) child, name);
-                if (found != null) {
-                    return found;
+                T nested = component((Container) child, type, matches);
+                if (nested != null) {
+                    return nested;
                 }
             }
         }

@@ -209,19 +209,98 @@ Compile the main and test classes with `mvn test-compile`. Run the dependency-fr
 
 ## API Usage
 
-**API Name:**
-**Documentation:** [Link]
-**How it is used in the program:**
+| Integration | Request | How Sentinel uses it |
+| --- | --- | --- |
+| HTTP(S) health endpoint | `GET` on the service URL configured by the developer | A 2xx response records a passing check. Other HTTP status codes record a failed check. A timeout or transport failure records a monitoring error. |
+| Docker Engine API | `GET /containers/{id}/json` | Reads a container's running state, out-of-memory flag, and Docker health status when available. A missing container is a check failure. A transport or permissions problem is reported as a monitoring error. |
+| Docker Engine API | `POST /containers/{id}/start`, `/restart`, or `/unpause` | Performs a supported recovery operation after the developer previews and confirms it. Sentinel checks the current target and operation again before dispatch. |
 
----
+The HTTP checker uses Java's `HttpClient` and the timeout saved for the service. It records the response
+code and elapsed time for completed requests. The response body is discarded. See the [Java HTTP client reference](https://docs.oracle.com/en/java/javase/11/docs/api/java.net.http/java/net/http/HttpClient.html).
+
+The Docker adapter uses the Engine connection available to the local Docker client. Docker Desktop
+or Engine must be running and accessible to Sentinel for Docker checks and recovery. See the
+[Docker Engine API reference](https://docs.docker.com/reference/api/engine/).
 
 ## Design Diagrams
 
-### UML Class Diagram
+### UML class overview
 
-### Sequence Diagrams
+```mermaid
+classDiagram
+    direction LR
+    class ConfigurationInteractor
+    class MonitoringInteractor
+    class IncidentInteractor
+    class RecoveryInteractor
+    class MonitoredSystem
+    class Service
+    class Dependency
+    class FailureEvent
+    class Incident
+    class RecoveryAttempt
+    MonitoredSystem "1" *-- "0..*" Service
+    MonitoredSystem "1" *-- "0..*" Dependency
+    ConfigurationInteractor --> MonitoredSystem : saves
+    MonitoringInteractor --> Service : checks
+    MonitoringInteractor --> FailureEvent : delivers
+    IncidentInteractor --> FailureEvent : investigates
+    IncidentInteractor --> Incident : records
+    RecoveryInteractor --> Incident : verifies resolution
+    RecoveryInteractor --> RecoveryAttempt : records
+```
+
+Each interactor works through interfaces for the I/O it needs. `Sentinel` wires the concrete adapters
+at application startup. The [architecture guides](#architecture-guides) show the ports and dependencies for each use case.
+
+### From configuration to verified recovery
+
+```mermaid
+sequenceDiagram
+    actor Developer
+    participant Configure
+    participant Monitor
+    participant Incidents
+    participant Recovery
+    Developer->>Configure: Save a system and its services
+    Configure-->>Monitor: Update the selectable services
+    Configure-->>Incidents: Update the system picker
+    Developer->>Monitor: Start a service check session
+    Monitor->>Incidents: Deliver a threshold-crossing failure
+    Developer->>Incidents: Review recorded evidence and suspected cause
+    Developer->>Recovery: Preview and confirm a supported operation
+    Monitor-->>Recovery: Make fresh observations available
+    Developer->>Recovery: Check recovery progress
+    Recovery-->>Incidents: Show resolved status when verification passes
+```
+
+## UI Design Choices
+
+The three tabs follow the developer's workflow. **Configure** defines the targets and dependencies,
+**Monitor** shows live check history, and **Incidents & Recovery** keeps diagnosis and the next action
+together. Recovery stays beside the selected incident so the developer can see the evidence and the
+suggested target before confirming an operation.
+
+| Choice | Reason |
+| --- | --- |
+| UC1's teal palette, white cards, and rounded buttons across the tabs | Shared colors and controls give the four use cases a consistent appearance. Teal emphasizes common actions such as saving, starting monitoring, and checking recovery progress. |
+| Plain-text health and outcome labels | Labels such as `UNHEALTHY` and `FAIL` carry meaning directly. Color reinforces the text. |
+| Monitor controls above the check history | System and service selection, session status, and the target stay together while the results table has room to grow. The outcome filter narrows the table without changing the saved results. The table follows the newest visible check, and long values can be read in tooltips. |
+| Incident list beside scrollable detail cards | The selected incident remains visible while the developer reads evidence, suspected causes, next steps, or recovery history. **Go to recovery** scrolls to the controls for the current incident. |
+| Separate preview, confirmation, and verification controls | A recommendation can be inspected before any operation. Verification and recovery history have their own controls. |
+| Labelled pickers, focus outlines, and a shared minimum window size | These keep form relationships and keyboard focus visible and give the controls room when the window is resized. |
+
+[SentinelStyle](src/main/java/view/SentinelStyle.java) supplies the shared Swing presentation.
+Controllers and use cases still own feature behavior and recovery authorization.
+
+All four ViewModels use Java's `PropertyChangeSupport` with named events and the same
+`addPropertyChangeListener` and `removePropertyChangeListener` methods. The Swing panels subscribe
+to those events, which is how Sentinel applies the Observer pattern. Configure, Monitor, and
+Incidents allow presenters to publish through a test executor while the desktop uses the Swing
+event thread. Recovery publishes its completed request through the controller's UI executor.
 
 ---
+
 
 ## How to Run
 
@@ -249,29 +328,78 @@ After an external fix, click **I applied a manual fix** before collecting fresh 
 **Recovery history** shows the recorded attempts and verification start, including after restart.
 Sentinel stores its local data in `~/.sentinel` and recovery records in `~/.sentinel/recovery`.
 
-**Run the checks:** the tests are plain `main` programs. Compile them and copy their dependencies next to the classes once:
+### Try a complete workflow
 
-```
+1. In **Configure**, save a system with an HTTP service, a Docker service, and a dependency between them.
+   Use the [demo system](demo-system/README.md) for a matching set of runnable services and sample configuration.
+2. In **Monitor**, select each service and click **Start**. Check that each service has its own result
+   history. Use **Check once** to test a selected service with no active session. Use **Filter results**
+   to inspect passed checks, failed responses, or monitoring errors.
+3. Trigger one of the demo faults. Wait until the failed checks reach the configured failure threshold,
+   then open the incident. Check which services actually failed and which are only potentially affected.
+4. Use **Go to recovery** to find the recovery controls. Preview and confirm a supported operation,
+   or record a fix you made outside Sentinel. Keep monitoring and check recovery progress once
+   enough fresh results are available.
+5. Open **Recovery history** to review what was recorded. The system configuration, check history,
+   incidents, and recovery records persist across application restarts.
+
+### Troubleshoot a demo run
+
+| What you see | What to check |
+| --- | --- |
+| **Monitor** has no services | Save at least one service in **Configure**, then select its system in **Monitor**. Unsaved drafts do not populate the picker. |
+| The table looks empty while checks are running | Set **Filter results** to **All outcomes** and verify the selected service. The footer distinguishes a filter with no matches from a service with no recorded checks. |
+| A Docker result shows `MONITORING_ERROR` | Confirm that Docker Desktop or Engine is running and that Sentinel can access it. A response such as HTTP 503 is a failed check. A transport error means the check could not determine health. |
+| No incident appears after one failed check | Keep monitoring until the configured failure threshold is reached. Review the selected service's results and confirm that **Incidents & Recovery** is showing its system. |
+| **Check recovery progress** has not resolved the incident | Keep monitoring the affected services. Verification uses fresh checks after the recovery action or manual fix, and it reports which services still need passing evidence. |
+
+### Local data
+
+| Folder under `~/.sentinel` | Contents |
+| --- | --- |
+| `systems` | Saved configurations and directed dependencies |
+| `observations` | Timestamped health-check results |
+| `incidents` | Incident state, evidence references, and findings |
+| `recovery` | Recovery attempts and verification checkpoints |
+
+### Run the checks
+
+The checks are executable Java classes. Build them and copy the dependencies first.
+
+```sh
 mvn test-compile dependency:copy-dependencies
 ```
 
-Then run any check class, for example the UC3 suite:
+Run a class through Maven with the test classpath. This works with the Java runtime Maven is already using.
 
-- PowerShell or Command Prompt: `java -cp "target/classes;target/test-classes;target/dependency/*" use_case.investigate_incident.InvestigateIncidentCheckSuite`
-- macOS or Linux: `java -cp "target/classes:target/test-classes:target/dependency/*" use_case.investigate_incident.InvestigateIncidentCheckSuite`
+```sh
+mvn exec:java "-Dexec.mainClass=app.ConfigurationSharingChecks" "-Dexec.classpathScope=test"
+```
 
-For UC4, use the same classpath with `use_case.recover_service.RecoveryInteractorChecks`,
-`use_case.recover_service.RecoveryVerificationChecks`,
-`data_access.persistence.JsonRecoveryRecordRepositoryChecks`,
-`data_access.docker.DockerEngineInspectorChecks`, and `view.RecoveryUiChecks`. The Docker checks use a simulated Engine.
+To run a different check, replace `app.ConfigurationSharingChecks` with the class name in this table.
 
----
+| Coverage | Check class |
+| --- | --- |
+| Domain invariants | `entity.DomainChecks` |
+| UC1 configuration validation | `use_case.configure_monitored_system.ConfigurationInteractorChecks` |
+| UC1 JSON storage | `data_access.configuration.JsonConfigurationRepositoryChecks` |
+| UC1 presenter and Observer notifications | `interface_adapter.configuration.ConfigurationPresenterChecks` |
+| Configure updates to Monitor and Incidents | `app.ConfigurationSharingChecks` |
+| UC2 Monitor controls, outcome filters, history and view model | `interface_adapter.monitor_service_health.MonitoringUiChecks` |
+| UC3 diagnosis, repositories and adapters | `use_case.investigate_incident.InvestigateIncidentCheckSuite` |
+| UC3 incident selection, refresh, evidence, and recovery shortcut | `view.IncidentUiChecks` |
+| UC4 recovery and verification behavior | `use_case.recover_service.RecoveryInteractorChecks`, `use_case.recover_service.RecoveryVerificationChecks` |
+| UC4 recovery panel and confirmation guards | `view.RecoveryUiChecks` |
+| Configure minimum size, toolbar alignment, and Monitor auto-scroll | `view.SentinelWindowLayoutChecks` |
+| Docker Engine adapter over simulated HTTP | `data_access.docker.DockerEngineInspectorChecks` |
 
-## Notes
+The Swing checks can run headlessly, apart from `SentinelWindowLayoutChecks`, which opens a real
+window to test minimum-size layout and scrolling. The sample Docker workload is used
+for the [manual end-to-end demo](demo-system/README.md).
 
-### Additional resources
+## Architecture Guides
 
-- [UC2: Monitor Service Health — Architecture](docs/uc2-service-health-monitoring.md)
-- [UC3: Investigate an Incident — Architecture](docs/uc3-investigate-incident.md)
-- [UC4: Recover a Service and Verify Resolution — Architecture](docs/uc4-recover-service.md)
-- [Demo system: a Docker Compose store for testing UC1–UC4 end to end](demo-system/README.md)
+- [UC1 — Configure a Monitored System](docs/uc1-configure-monitored-system.md)
+- [UC2 — Monitor Service Health](docs/uc2-service-health-monitoring.md)
+- [UC3 — Investigate an Incident](docs/uc3-investigate-incident.md)
+- [UC4 — Recover a Service and Verify Resolution](docs/uc4-recover-service.md)

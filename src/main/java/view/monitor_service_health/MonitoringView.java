@@ -5,20 +5,28 @@ import entity.MonitoredSystem;
 import entity.Service;
 import interface_adapter.monitor_service_health.MonitoringController;
 import interface_adapter.monitor_service_health.MonitoringViewModel;
+import interface_adapter.monitor_service_health.MonitoringViewModel.HistoryFilter;
+import view.SentinelStyle;
 
+import javax.swing.BoxLayout;
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
-import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
+import java.awt.Color;
 import java.awt.Component;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.event.HierarchyEvent;
+import java.beans.PropertyChangeEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -32,15 +40,17 @@ public final class MonitoringView extends JPanel {
     private final MonitoringViewModel viewModel;
     private final JComboBox<MonitoredSystem> systemPicker = new JComboBox<>();
     private final JComboBox<Service> servicePicker = new JComboBox<>();
-    private final JButton checkButton = new JButton("Check once");
-    private final JButton startButton = new JButton("Start");
-    private final JButton stopButton = new JButton("Stop");
-    private final JButton stopAllButton = new JButton("Stop all");
+    private final JButton checkButton = SentinelStyle.secondaryButton("Check once");
+    private final JButton startButton = SentinelStyle.primaryButton("Start");
+    private final JButton stopButton = SentinelStyle.secondaryButton("Stop");
+    private final JButton stopAllButton = SentinelStyle.secondaryButton("Stop all");
     private final JLabel statusLabel = new JLabel("No service selected");
     private final JLabel healthLabel = new JLabel("Health: UNKNOWN");
     private final JLabel targetLabel = new JLabel("Save a system in Configure to begin.");
     private final JLabel noticeLabel = new JLabel(" ");
     private final JLabel errorLabel = new JLabel(" ");
+    private final JLabel historySummary = new JLabel(" ");
+    private final JComboBox<HistoryFilter> historyFilter = new JComboBox<>(HistoryFilter.values());
     private List<MonitoredSystem> systems = List.of();
     private boolean updatingPickers;
 
@@ -52,39 +62,20 @@ public final class MonitoringView extends JPanel {
         }
     };
 
+    private final JTable historyTable = new JTable(tableModel);
+
     public MonitoringView(MonitoringController controller, MonitoringViewModel viewModel) {
         this.controller = Objects.requireNonNull(controller, "controller");
         this.viewModel = Objects.requireNonNull(viewModel, "viewModel");
-        setLayout(new BorderLayout(8, 8));
+        setLayout(new BorderLayout(0, 10));
+        setBackground(SentinelStyle.CANVAS);
+        setBorder(SentinelStyle.inset(12, 12));
         systemPicker.setName("monitorSystem");
         servicePicker.setName("monitorService");
         systemPicker.setRenderer(new ChoiceRenderer());
         servicePicker.setRenderer(new ChoiceRenderer());
-        JPanel choices = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        choices.add(new JLabel("System"));
-        choices.add(systemPicker);
-        choices.add(new JLabel("Service"));
-        choices.add(servicePicker);
-
-        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT));
-        controls.add(checkButton);
-        controls.add(startButton);
-        controls.add(stopButton);
-        controls.add(stopAllButton);
-        controls.add(statusLabel);
-        controls.add(healthLabel);
-        JPanel header = new JPanel(new GridLayout(0, 1, 0, 4));
-        header.add(choices);
-        header.add(targetLabel);
-        header.add(controls);
-        add(header, BorderLayout.NORTH);
-        JTable table = new JTable(tableModel);
-        table.setFillsViewportHeight(true);
-        add(new JScrollPane(table), BorderLayout.CENTER);
-        JPanel messages = new JPanel(new GridLayout(0, 1));
-        messages.add(noticeLabel);
-        messages.add(errorLabel);
-        add(messages, BorderLayout.SOUTH);
+        add(buildToolbar(), BorderLayout.NORTH);
+        add(buildHistory(), BorderLayout.CENTER);
 
         systemPicker.addActionListener(event -> {
             if (!updatingPickers) {
@@ -120,8 +111,80 @@ public final class MonitoringView extends JPanel {
             controller.stopAll();
             refresh();
         });
-        viewModel.addPropertyChangeListener(event -> refresh());
+        historyFilter.setSelectedItem(viewModel.getHistoryFilter());
+        historyFilter.addActionListener(event -> viewModel.setHistoryFilter(
+                (HistoryFilter) historyFilter.getSelectedItem()));
+        viewModel.addPropertyChangeListener(this::modelChanged);
         refresh();
+        refreshHistory();
+    }
+
+    private JPanel buildToolbar() {
+        JPanel choices = SentinelStyle.surface(new GridLayout(1, 2, 12, 0));
+        choices.add(SentinelStyle.fieldGroup("System", systemPicker));
+        choices.add(SentinelStyle.fieldGroup("Service", servicePicker));
+
+        JPanel actions = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 6, 0));
+        actions.add(checkButton);
+        actions.add(startButton);
+        actions.add(stopButton);
+        actions.add(stopAllButton);
+
+        JPanel badges = SentinelStyle.surface(new FlowLayout(FlowLayout.TRAILING, 12, 0));
+        statusLabel.setForeground(SentinelStyle.MUTED);
+        healthLabel.setFont(healthLabel.getFont().deriveFont(Font.BOLD));
+        badges.add(statusLabel);
+        badges.add(healthLabel);
+
+        JPanel controls = SentinelStyle.surface(new BorderLayout(8, 0));
+        controls.add(actions, BorderLayout.WEST);
+        controls.add(badges, BorderLayout.CENTER);
+
+        JPanel messages = SentinelStyle.surface(new BorderLayout());
+        messages.setLayout(new BoxLayout(messages, BoxLayout.Y_AXIS));
+        targetLabel.setForeground(SentinelStyle.MUTED);
+        noticeLabel.setForeground(SentinelStyle.WARNING);
+        errorLabel.setForeground(SentinelStyle.ERROR);
+        messages.add(targetLabel);
+        messages.add(noticeLabel);
+        messages.add(errorLabel);
+        noticeLabel.setVisible(false);
+
+        JPanel toolbar = SentinelStyle.card(new BorderLayout(0, 10));
+        toolbar.add(choices, BorderLayout.NORTH);
+        toolbar.add(controls, BorderLayout.CENTER);
+        toolbar.add(messages, BorderLayout.SOUTH);
+        return toolbar;
+    }
+
+    private JPanel buildHistory() {
+        JTable table = historyTable;
+        table.getAccessibleContext().setAccessibleName("Check history");
+        table.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && table.isShowing()) {
+                SwingUtilities.invokeLater(this::scrollToNewestCheck);
+            }
+        });
+        table.setFillsViewportHeight(true);
+        table.setRowHeight(Math.max(26, table.getFontMetrics(table.getFont()).getHeight() + 8));
+        table.setShowVerticalLines(false);
+        table.setGridColor(SentinelStyle.BORDER);
+        table.setSelectionBackground(SentinelStyle.SELECTED);
+        table.setSelectionForeground(SentinelStyle.TEXT);
+        table.getTableHeader().setReorderingAllowed(false);
+        table.getColumnModel().getColumn(0).setPreferredWidth(180);
+        table.getColumnModel().getColumn(1).setPreferredWidth(115);
+        table.getColumnModel().getColumn(3).setPreferredWidth(320);
+        table.setDefaultRenderer(Object.class, new HistoryCellRenderer());
+        JPanel results = SentinelStyle.surface(new BorderLayout(0, 8));
+        historyFilter.setName("monitorHistoryFilter");
+        JPanel filters = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 0, 0));
+        filters.add(SentinelStyle.fieldGroup("Filter results", historyFilter));
+        results.add(filters, BorderLayout.NORTH);
+        results.add(SentinelStyle.scroll(table), BorderLayout.CENTER);
+        historySummary.setForeground(SentinelStyle.MUTED);
+        results.add(historySummary, BorderLayout.SOUTH);
+        return SentinelStyle.section("Check history", results);
     }
 
     /** Updates the complete saved roster on the EDT, preserving the selection by ID. */
@@ -134,6 +197,7 @@ public final class MonitoringView extends JPanel {
         int stopped = controller.reconcileServices(systems.stream()
                 .flatMap(system -> system.getServices().stream()).collect(Collectors.toList()));
         if (stopped > 0) {
+            noticeLabel.setVisible(true);
             noticeLabel.setText("Configuration changed: stopped " + stopped
                     + " monitoring session(s). Select a service and Start again.");
         }
@@ -195,6 +259,32 @@ public final class MonitoringView extends JPanel {
         viewModel.selectService(selected == null ? null : selected.getId());
     }
 
+    private void modelChanged(PropertyChangeEvent event) {
+        switch (event.getPropertyName()) {
+            case MonitoringViewModel.RESULT:
+                HealthCheckResult result = (HealthCheckResult) event.getNewValue();
+                Service service = selectedService();
+                if (service != null && service.getId().equals(result.getServiceId())) {
+                    refreshHistory();
+                }
+                break;
+            case MonitoringViewModel.FILTER:
+                historyFilter.setSelectedItem(viewModel.getHistoryFilter());
+                refreshHistory();
+                break;
+            case MonitoringViewModel.SELECTION:
+                refresh();
+                refreshHistory();
+                break;
+            case MonitoringViewModel.HEALTH:
+            case MonitoringViewModel.ERROR:
+                refresh();
+                break;
+            default:
+                break;
+        }
+    }
+
     private void refresh() {
         Service service = selectedService();
         boolean running = service != null && controller.isMonitoring(service.getId());
@@ -205,18 +295,82 @@ public final class MonitoringView extends JPanel {
                 .anyMatch(candidate -> controller.isMonitoring(candidate.getId())));
         statusLabel.setText(service == null ? "No service selected" : running ? "Monitoring" : "Stopped");
         healthLabel.setText("Health: " + viewModel.getHealthStatus());
+        switch (viewModel.getHealthStatus()) {
+            case HEALTHY:
+                healthLabel.setForeground(SentinelStyle.SUCCESS);
+                break;
+            case UNHEALTHY:
+                healthLabel.setForeground(SentinelStyle.ERROR);
+                break;
+            default:
+                healthLabel.setForeground(SentinelStyle.MUTED);
+        }
         targetLabel.setText(service == null ? "Save a system and service in Configure to begin."
                 : service.getMonitoringTarget().getMethod() + " "
                 + service.getMonitoringTarget().getEndpoint().map(Object::toString)
                         .orElseGet(() -> service.getMonitoringTarget().getContainerId().orElse("")));
+        targetLabel.setToolTipText(service == null ? null : targetLabel.getText());
+        historyFilter.setEnabled(service != null);
+        String error = viewModel.getErrorMessage();
+        errorLabel.setVisible(!error.isEmpty());
+        errorLabel.setText(error.isEmpty() ? "" : "Error: " + error);
+        errorLabel.setToolTipText(error.isEmpty() ? null : errorLabel.getText());
+    }
+
+    private void refreshHistory() {
+        List<HealthCheckResult> results = viewModel.getFilteredResults();
         tableModel.setRowCount(0);
-        for (HealthCheckResult result : viewModel.getResults()) {
+        for (HealthCheckResult result : results) {
             tableModel.addRow(new Object[]{result.getTimestamp().toString(), result.getOutcome(),
                     result.getResponseTimeMs().isPresent() ? result.getResponseTimeMs().getAsLong() : "",
                     result.getMessage()});
         }
-        String error = viewModel.getErrorMessage();
-        errorLabel.setText(error.isEmpty() ? " " : "Error: " + error);
+        int count = tableModel.getRowCount();
+        int total = viewModel.getResultCount();
+        if (total == 0) {
+            historySummary.setText("No checks recorded for this service.");
+        } else if (count == 0) {
+            historySummary.setText("No matching checks among " + total + " recorded.");
+        } else if (viewModel.getHistoryFilter() == HistoryFilter.ALL) {
+            historySummary.setText(count + (count == 1 ? " check recorded" : " checks recorded"));
+        } else {
+            historySummary.setText("Showing " + count + " of " + total + " checks");
+        }
+        SwingUtilities.invokeLater(this::scrollToNewestCheck);
+    }
+
+    private void scrollToNewestCheck() {
+        int lastRow = historyTable.getRowCount() - 1;
+        if (lastRow >= 0) {
+            historyTable.scrollRectToVisible(historyTable.getCellRect(lastRow, 0, true));
+        }
+    }
+
+    private static final class HistoryCellRenderer extends DefaultTableCellRenderer {
+        @Override
+        public Component getTableCellRendererComponent(JTable table, Object value, boolean selected,
+                                                        boolean focused, int row, int column) {
+            super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+            if (!selected) {
+                setBackground(row % 2 == 0 ? SentinelStyle.SURFACE : SentinelStyle.CANVAS);
+                setForeground(outcomeColor(value));
+            }
+            setToolTipText(value == null || value.toString().isBlank() ? null : value.toString());
+            return this;
+        }
+
+        private static Color outcomeColor(Object value) {
+            if (value == HealthCheckResult.Outcome.PASS) {
+                return SentinelStyle.SUCCESS;
+            }
+            if (value == HealthCheckResult.Outcome.FAIL) {
+                return SentinelStyle.ERROR;
+            }
+            if (value == HealthCheckResult.Outcome.MONITORING_ERROR) {
+                return SentinelStyle.WARNING;
+            }
+            return SentinelStyle.TEXT;
+        }
     }
 
     private static final class ChoiceRenderer extends DefaultListCellRenderer {

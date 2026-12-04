@@ -6,14 +6,20 @@ import java.beans.PropertyChangeSupport;
 
 /** Accumulates one serialized request's output and notifies observers once on the EDT. */
 public final class RecoveryViewModel {
+    public static final String RESULT = "result";
+
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
     private final StringBuilder pendingText = new StringBuilder();
     private RecoveryPreview pendingPreview;
     private String text = "";
     private RecoveryPreview preview;
 
-    public void addListener(PropertyChangeListener listener) {
+    public void addPropertyChangeListener(PropertyChangeListener listener) {
         changes.addPropertyChangeListener(listener);
+    }
+
+    public void removePropertyChangeListener(PropertyChangeListener listener) {
+        changes.removePropertyChangeListener(listener);
     }
 
     // Workers append before their completion stage finishes. The controller admits the
@@ -34,7 +40,7 @@ public final class RecoveryViewModel {
         preview = pendingPreview;
         pendingText.setLength(0);
         pendingPreview = null;
-        changes.firePropertyChange("result", null, text);
+        changes.firePropertyChange(RESULT, null, text);
     }
 
     public String text() { return text; }

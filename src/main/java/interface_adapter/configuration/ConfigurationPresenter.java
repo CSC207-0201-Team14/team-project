@@ -5,35 +5,35 @@ import use_case.configure_monitored_system.ConfigurationLoadResult;
 import use_case.configure_monitored_system.ConfigurationOutputBoundary;
 
 import javax.swing.SwingUtilities;
-import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
+/** Publishes configuration results through the view model on the UI executor. */
 public final class ConfigurationPresenter implements ConfigurationOutputBoundary {
-    public interface View {
-        void showSystems(List<MonitoredSystem> systems, List<String> skippedFiles);
+    private final ConfigurationViewModel viewModel;
+    private final Executor uiExecutor;
 
-        void showSaved(MonitoredSystem system);
-
-        void showError(String message);
+    public ConfigurationPresenter(ConfigurationViewModel viewModel) {
+        this(viewModel, SwingUtilities::invokeLater);
     }
 
-    private final View view;
-
-    public ConfigurationPresenter(View view) {
-        this.view = view;
+    public ConfigurationPresenter(ConfigurationViewModel viewModel, Executor uiExecutor) {
+        this.viewModel = Objects.requireNonNull(viewModel, "viewModel");
+        this.uiExecutor = Objects.requireNonNull(uiExecutor, "uiExecutor");
     }
 
     @Override
     public void presentSystems(ConfigurationLoadResult result) {
-        SwingUtilities.invokeLater(() -> view.showSystems(result.getSystems(), result.getSkippedFiles()));
+        uiExecutor.execute(() -> viewModel.showSystems(result));
     }
 
     @Override
     public void presentSaved(MonitoredSystem system) {
-        SwingUtilities.invokeLater(() -> view.showSaved(system));
+        uiExecutor.execute(() -> viewModel.showSaved(system));
     }
 
     @Override
     public void presentError(String message) {
-        SwingUtilities.invokeLater(() -> view.showError(message));
+        uiExecutor.execute(() -> viewModel.showError(message));
     }
 }
