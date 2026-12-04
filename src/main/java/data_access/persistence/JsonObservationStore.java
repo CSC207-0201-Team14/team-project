@@ -15,8 +15,8 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,18 +24,21 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.NavigableMap;
+import java.util.TreeMap;
 
 /**
  * One immutable observation per UUID-named JSON file. Shared by UC2, UC3 and UC4 in one application.
  * Writes use a temporary file and an atomic move; unsupported atomic moves fail rather than weakening
  * that guarantee. Calls on this instance are serialized. Multiple application processes sharing the
- * same directory are not supported. History reads scan the directory; there is no retention policy yet.
+ * same directory, or external changes while this instance is open, are not supported.
+ * The first history read builds a service/time index; later reads open only the selected records.
+ * Original files remain available for incident evidence lookup. There is no disk retention policy yet.
  */
 public final class JsonObservationStore implements ObservationStore, ObservationLookup {
     private static final int SCHEMA_VERSION = 1;
-    private static final Comparator<HealthCheckResult> CHRONOLOGICAL =
-            Comparator.comparing(HealthCheckResult::getTimestamp).thenComparing(HealthCheckResult::getId);
     private final Path directory;
+    private Map<UUID, NavigableMap<Instant, NavigableMap<UUID, Path>>> historyIndex;
 
     public JsonObservationStore(Path directory) {
         this.directory = Objects.requireNonNull(directory, "directory");
@@ -62,6 +65,9 @@ public final class JsonObservationStore implements ObservationStore, Observation
             try {
                 Files.writeString(temporary, JsonCodec.toJson(document));
                 Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                if (historyIndex != null) {
+                    index(historyIndex, observation, file);
+                }
             } catch (IOException | RuntimeException exception) {
                 try {
                     Files.deleteIfExists(temporary);
@@ -77,26 +83,70 @@ public final class JsonObservationStore implements ObservationStore, Observation
 
     @Override
     public synchronized List<HealthCheckResult> findByServiceId(UUID serviceId) {
+        return findByServiceIdBetween(serviceId, Instant.MIN, Instant.MAX);
+    }
+
+    @Override
+    public synchronized List<HealthCheckResult> findByServiceIdBetween(
+            UUID serviceId, Instant earliest, Instant latest) {
         Objects.requireNonNull(serviceId, "serviceId");
-        if (isMissing(directory)) {
+        Objects.requireNonNull(earliest, "earliest");
+        Objects.requireNonNull(latest, "latest");
+        if (earliest.isAfter(latest)) {
+            throw new IllegalArgumentException("Earliest must not be after latest");
+        }
+        loadIndex();
+        NavigableMap<Instant, NavigableMap<UUID, Path>> service = historyIndex.get(serviceId);
+        if (service == null) {
             return List.of();
         }
         List<HealthCheckResult> history = new ArrayList<>();
+        for (Map.Entry<Instant, NavigableMap<UUID, Path>> time
+                : service.subMap(earliest, true, latest, true).entrySet()) {
+            for (Map.Entry<UUID, Path> record : time.getValue().entrySet()) {
+                Path file = record.getValue();
+                HealthCheckResult observation = readRequired(file);
+                if (!observation.getServiceId().equals(serviceId)
+                        || !observation.getTimestamp().equals(time.getKey())
+                        || !observation.getId().equals(record.getKey())) {
+                    throw new ObservationStoreException("Indexed observation " + file + " was changed.", null);
+                }
+                history.add(observation);
+            }
+        }
+        return List.copyOf(history);
+    }
+
+    /** Publish only a complete index; a failed load can be retried without keeping partial history. */
+    private void loadIndex() {
+        if (historyIndex != null) {
+            return;
+        }
+        Map<UUID, NavigableMap<Instant, NavigableMap<UUID, Path>>> loaded = new HashMap<>();
+        if (isMissing(directory)) {
+            historyIndex = loaded;
+            return;
+        }
         try (DirectoryStream<Path> files = Files.newDirectoryStream(directory, "*.json")) {
             for (Path file : files) {
-                // A corrupt or disappearing record must not silently shorten a failure/recovery streak.
-                HealthCheckResult observation = readIfPresent(file).orElseThrow(() ->
-                        new ObservationStoreException("Observation file " + file
-                                + " disappeared while history was being read.", null));
-                if (observation.getServiceId().equals(serviceId)) {
-                    history.add(observation);
-                }
+                index(loaded, readRequired(file), file);
             }
         } catch (IOException | DirectoryIteratorException | SecurityException exception) {
             throw new ObservationStoreException("Could not read observations directory " + directory + ".", exception);
         }
-        history.sort(CHRONOLOGICAL);
-        return List.copyOf(history);
+        historyIndex = loaded;
+    }
+
+    private static void index(Map<UUID, NavigableMap<Instant, NavigableMap<UUID, Path>>> target,
+                              HealthCheckResult observation, Path file) {
+        target.computeIfAbsent(observation.getServiceId(), ignored -> new TreeMap<>())
+                .computeIfAbsent(observation.getTimestamp(), ignored -> new TreeMap<>())
+                .put(observation.getId(), file);
+    }
+
+    private static HealthCheckResult readRequired(Path file) {
+        return readIfPresent(file).orElseThrow(() -> new ObservationStoreException(
+                "Observation file " + file + " disappeared while history was being read.", null));
     }
 
     @Override

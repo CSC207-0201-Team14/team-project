@@ -5,7 +5,6 @@ import entity.HealthCheckResult;
 import entity.Service;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
@@ -18,7 +17,7 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
     private final ObservationStore store;
     private final MonitoringOutputBoundary output;
     private final FailureEventListener listener;
-    private final HealthStateEvaluator evaluator = new HealthStateEvaluator();
+    private final MonitoringHistory history = new MonitoringHistory();
 
     private final Map<UUID, FailureEvent> pending = new LinkedHashMap<>();
     private final Set<UUID> confirmed = new HashSet<>();
@@ -54,18 +53,16 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
 
         output.presentCheckResult(result);
 
-        List<HealthCheckResult> history;
+        HealthEvaluation evaluation;
 
         try {
-            history = store.findByServiceId(service.getId());
+            evaluation = history.evaluate(service, result, store);
         } catch (ObservationStoreException exception) {
             output.presentError(
                     "Could not read health check history: " + exception.getMessage()
             );
             return;
         }
-
-        HealthEvaluation evaluation = evaluator.evaluate(service, history);
 
         evaluation.getFailureEvents().forEach(this::enqueueFailure);
         output.presentHealth(evaluation.getHealth());

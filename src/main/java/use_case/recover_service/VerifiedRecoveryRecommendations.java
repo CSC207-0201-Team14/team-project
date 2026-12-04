@@ -1,6 +1,7 @@
 package use_case.recover_service;
 
 import entity.Incident;
+import entity.HealthCheckResult;
 import entity.RecoveryAction;
 import entity.Service;
 import use_case.investigate_incident.IncidentRecoveryRecommendations;
@@ -53,8 +54,10 @@ public final class VerifiedRecoveryRecommendations implements IncidentRecoveryRe
 
     ServiceVerification assess(Incident incident, Service service, Instant now) {
         try {
+            List<HealthCheckResult> history = incident.getOpenedAt().isAfter(now) ? List.of()
+                    : observations.findByServiceIdBetween(service.getId(), incident.getOpenedAt(), now);
             return verifier.assessSinceLatestFailure(incident, service,
-                    observations.findByServiceId(service.getId()), now);
+                    history, now);
         } catch (ObservationStoreException exception) {
             throw new IncidentDataException("Observations could not be read: " + exception.getMessage(), exception);
         }
