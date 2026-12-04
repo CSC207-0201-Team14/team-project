@@ -128,7 +128,7 @@ public final class Sentinel implements AutoCloseable {
         MonitoringPresenter monitoringPresenter = new MonitoringPresenter(monitoringViewModel);
         MonitoringApplication runtime = wireMonitoring(monitoringPresenter, new IncidentPresenter(incidentViewModel));
         MonitoringController monitoringController = new MonitoringController(runtime.getChecks(),
-                runtime.getSessions(), monitoringPresenter);
+                runtime.getSessions());
         MonitoringView monitoringView = new MonitoringView(monitoringController, monitoringViewModel);
         incidentView.connect(new InvestigateIncidentController(runtime.getInvestigation().getInvestigation()));
 

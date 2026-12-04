@@ -425,6 +425,13 @@ UC1's presenter output refreshes the saved-system list in the Monitor tab and up
 Changed or removed services stop their old schedules; unchanged services continue. Restarting an
 updated service is an explicit developer action. A check already running may still complete.
 
+The controller depends only on the monitoring and session input boundaries; it does not depend on
+`MonitoringOutputBoundary` or report application failures from `SwingWorker.done()`. `MonitoringInteractor`
+reports unexpected runtime failures from the check pipeline through its output boundary. The existing
+specific messages for observation-storage failures and failure-delivery errors remain in place. A checker
+that throws does not create an observation or a health update. Both manual and scheduled checks use this
+error path, and `MonitoringPresenter` dispatches the resulting ViewModel error event onto the EDT.
+
 Manual checks use `SwingWorker`. Periodic checks use one `ScheduledThreadPoolExecutor` with fixed delay,
 and session cancellation marks callbacks inactive and cancels future executions without interruption.
 Unexpected runtime errors in a periodic check are presented so later scheduled checks can still run.
@@ -484,6 +491,7 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | `IncrementalMonitoringChecks` | Replay equivalence across 16 threshold pairs, failed reads, restarts, equal timestamps, policy changes and clock rollback. |
 | `MonitoringSchedulerChecks` | Scheduling and cancellation behaviour. |
 | `MonitoringUiChecks` | Per-service display, configuration reconciliation, selection and EDT presentation. |
+| `MonitoringErrorRoutingChecks` | One-off and scheduled checker/history failures reach the ViewModel on the EDT exactly once, preserve saved observations, and allow later checks to continue. |
 | `HttpMonitoringWiringChecks` | Real local HTTP to UC3/JSON, cross-restart history and evidence, and shutdown during a check. |
 | `DockerHealthCheckerChecks` | Fake inspector outcome mapping, injected time/timeout and target routing. |
 | `DockerEngineInspectorChecks` | Real transport against a local simulated Engine API, including encoded targets, denied access, malformed data and timeout. |

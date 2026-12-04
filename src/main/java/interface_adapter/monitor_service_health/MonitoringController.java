@@ -4,7 +4,6 @@ import entity.MonitoringPolicy;
 import entity.MonitoringTarget;
 import entity.Service;
 import use_case.monitor_service_health.MonitoringInputBoundary;
-import use_case.monitor_service_health.MonitoringOutputBoundary;
 import use_case.monitor_service_health.MonitoringSessionInputBoundary;
 import use_case.monitor_service_health.MonitoringStartResult;
 
@@ -14,20 +13,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
 
 /** UI entry points, called on the EDT. Network checks run in a background worker. */
 public final class MonitoringController {
     private final MonitoringInputBoundary input;
-    private final MonitoringOutputBoundary output;
     private final MonitoringSessionInputBoundary sessions;
     private final Map<UUID, Service> activeServices = new HashMap<>();
 
-    public MonitoringController(MonitoringInputBoundary input, MonitoringSessionInputBoundary sessions,
-                                MonitoringOutputBoundary output) {
+    public MonitoringController(MonitoringInputBoundary input, MonitoringSessionInputBoundary sessions) {
         this.input = Objects.requireNonNull(input, "input");
         this.sessions = Objects.requireNonNull(sessions, "sessions");
-        this.output = Objects.requireNonNull(output, "output");
     }
 
     public void checkOnce(Service service) {
@@ -37,18 +32,6 @@ public final class MonitoringController {
             protected Void doInBackground() {
                 input.checkOnce(service);
                 return null;
-            }
-
-            @Override
-            protected void done() {
-                try {
-                    get();
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    output.presentError("Waiting for the check was interrupted");
-                } catch (ExecutionException exception) {
-                    output.presentError("Check could not complete: " + exception.getCause().getMessage());
-                }
             }
         }.execute();
     }

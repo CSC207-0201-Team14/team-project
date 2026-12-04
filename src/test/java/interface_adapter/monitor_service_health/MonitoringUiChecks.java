@@ -221,7 +221,7 @@ public final class MonitoringUiChecks {
             }
             return () -> cancelled.add(interval);
         }, presenter);
-        MonitoringController controller = new MonitoringController(service -> { }, sessions, presenter);
+        MonitoringController controller = new MonitoringController(service -> { }, sessions);
         MonitoringView view = new MonitoringView(controller, model);
         JButton startAll = component(view, JButton.class, button -> button.getText().equals("Start all"));
         JButton stopAll = component(view, JButton.class, button -> button.getText().equals("Stop all"));
@@ -328,7 +328,7 @@ public final class MonitoringUiChecks {
     }
 
     private static MonitoringController controller(Sessions sessions, MonitoringViewModel model) {
-        return new MonitoringController(service -> { }, sessions, new MonitoringPresenter(model));
+        return new MonitoringController(service -> { }, sessions);
     }
 
     private static Service service(UUID id, String path, int recoveryThreshold) {

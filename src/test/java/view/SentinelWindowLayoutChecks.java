@@ -99,7 +99,7 @@ public final class SentinelWindowLayoutChecks {
             var monitorPresenter = new MonitoringPresenter(monitorModel, Runnable::run);
             var sessions = new MonitoringSessionInteractor(unused -> { }, (task, interval) -> () -> { },
                     monitorPresenter);
-            var monitor = new MonitoringView(new MonitoringController(unused -> { }, sessions, monitorPresenter),
+            var monitor = new MonitoringView(new MonitoringController(unused -> { }, sessions),
                     monitorModel);
             monitor.showSystems(List.of(system));
             history = children(monitor, JTable.class).get(0);

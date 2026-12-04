@@ -38,6 +38,16 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
     public synchronized void checkOnce(Service service) {
         Objects.requireNonNull(service, "service");
 
+        try {
+            checkAndPresent(service);
+        } catch (RuntimeException exception) {
+            output.presentError("Check could not complete: " + exception.getMessage());
+        }
+    }
+
+    /** Both one-off and scheduled checks report failures through the use case's output boundary. */
+    private void checkAndPresent(Service service) {
+
         retryPendingFailures();
 
         HealthCheckResult result = checker.check(service);
