@@ -24,9 +24,12 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JViewport;
 import javax.swing.SwingUtilities;
+import javax.swing.UIManager;
+import javax.swing.plaf.FontUIResource;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.Point;
 import java.net.URI;
 import java.util.ArrayList;
@@ -48,7 +51,19 @@ public final class SentinelWindowLayoutChecks {
 
         var fixture = new Fixture();
         try {
-            SwingUtilities.invokeAndWait(fixture::open);
+            SwingUtilities.invokeAndWait(() -> {
+                if (args.length > 0) {
+                    float fontScale = Float.parseFloat(args[0]);
+                    var defaults = UIManager.getLookAndFeelDefaults();
+                    for (Object key : List.copyOf(defaults.keySet())) {
+                        if (defaults.get(key) instanceof FontUIResource) {
+                            var font = defaults.getFont(key);
+                            defaults.put(key, new FontUIResource(font.deriveFont(font.getSize2D() * fontScale)));
+                        }
+                    }
+                }
+                fixture.open();
+            });
             SwingUtilities.invokeAndWait(fixture::checkMinimumAndShowMonitor);
             SwingUtilities.invokeAndWait(fixture::checkNewestAndAppendAnother);
             SwingUtilities.invokeAndWait(fixture::checkNewestIsVisible);
@@ -147,6 +162,35 @@ public final class SentinelWindowLayoutChecks {
             check(startAll.getWidth() >= startAll.getPreferredSize().width
                             && startAll.getVisibleRect().contains(0, 0, startAll.getWidth(), startAll.getHeight()),
                     "The Start all label and button fit at the minimum window size");
+            checkHistoryLayout(monitor);
+
+            startAll.doClick(0);
+            monitorModel.showError("A health check could not be completed.");
+            window.validate();
+            checkHistoryLayout(monitor);
+        }
+
+        private void checkHistoryLayout(MonitoringView monitor) {
+            JComboBox<?> filter = children(monitor, JComboBox.class).stream()
+                    .filter(picker -> "monitorHistoryFilter".equals(picker.getName())).findFirst().orElseThrow();
+            JLabel count = children(monitor, JLabel.class).stream()
+                    .filter(label -> "50 checks recorded".equals(label.getText())).findFirst().orElseThrow();
+            var viewport = (JViewport) history.getParent();
+            var header = history.getTableHeader();
+            check(viewport.getHeight() >= 3 * history.getRowHeight()
+                            && header.getHeight() >= header.getPreferredSize().height,
+                    "Monitor keeps the history header and at least three rows visible at minimum size");
+            check(filter.getHeight() >= filter.getPreferredSize().height
+                            && count.getHeight() >= count.getPreferredSize().height
+                            && count.getVisibleRect().contains(0, 0, count.getPreferredSize().width, count.getHeight()),
+                    "The history filter and record count fit at minimum size");
+            Rectangle filterBounds = SwingUtilities.convertRectangle(filter.getParent(), filter.getBounds(), monitor);
+            Rectangle headerBounds = SwingUtilities.convertRectangle(header.getParent(), header.getBounds(), monitor);
+            Rectangle rows = SwingUtilities.convertRectangle(viewport.getParent(), viewport.getBounds(), monitor);
+            Rectangle countBounds = SwingUtilities.convertRectangle(count.getParent(), count.getBounds(), monitor);
+            check(filterBounds.y + filterBounds.height <= headerBounds.y
+                            && rows.y + rows.height <= countBounds.y,
+                    "The filter, table and record count occupy separate vertical space");
         }
 
         void checkNewestAndAppendAnother() {

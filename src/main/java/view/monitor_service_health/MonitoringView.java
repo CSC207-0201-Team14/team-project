@@ -16,6 +16,7 @@ import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableCellRenderer;
@@ -23,6 +24,7 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
@@ -163,12 +165,13 @@ public final class MonitoringView extends JPanel {
         messages.add(targetLabel);
         messages.add(noticeLabel);
         messages.add(errorLabel);
-        noticeLabel.setVisible(false);
 
         JPanel toolbar = SentinelStyle.card(new BorderLayout(0, 10));
         toolbar.add(choices, BorderLayout.NORTH);
         toolbar.add(controls, BorderLayout.CENTER);
         toolbar.add(messages, BorderLayout.SOUTH);
+        // BorderLayout gives the toolbar its preferred height even at the window minimum.
+        toolbar.setMinimumSize(new Dimension(toolbar.getMinimumSize().width, toolbar.getPreferredSize().height));
         return toolbar;
     }
 
@@ -196,7 +199,10 @@ public final class MonitoringView extends JPanel {
         JPanel filters = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 0, 0));
         filters.add(SentinelStyle.fieldGroup("Filter results", historyFilter));
         results.add(filters, BorderLayout.NORTH);
-        results.add(SentinelStyle.scroll(table), BorderLayout.CENTER);
+        JScrollPane scroll = SentinelStyle.scroll(table);
+        int minimumTableHeight = table.getTableHeader().getPreferredSize().height + 3 * table.getRowHeight();
+        scroll.setMinimumSize(new Dimension(scroll.getMinimumSize().width, minimumTableHeight));
+        results.add(scroll, BorderLayout.CENTER);
         historySummary.setForeground(SentinelStyle.MUTED);
         results.add(historySummary, BorderLayout.SOUTH);
         return SentinelStyle.section("Check history", results);
@@ -267,7 +273,6 @@ public final class MonitoringView extends JPanel {
     private void showNotice(String text, Color color) {
         noticeLabel.setForeground(color);
         noticeLabel.setText(text);
-        noticeLabel.setVisible(true);
     }
 
     private MonitoredSystem selectedSystem() {
@@ -339,8 +344,8 @@ public final class MonitoringView extends JPanel {
         targetLabel.setToolTipText(service == null ? null : targetLabel.getText());
         historyFilter.setEnabled(service != null);
         String error = viewModel.getErrorMessage();
-        errorLabel.setVisible(!error.isEmpty());
-        errorLabel.setText(error.isEmpty() ? "" : "Error: " + error);
+        // Keep a line for errors so displaying one does not shrink the history viewport.
+        errorLabel.setText(error.isEmpty() ? " " : "Error: " + error);
         errorLabel.setToolTipText(error.isEmpty() ? null : errorLabel.getText());
     }
 
