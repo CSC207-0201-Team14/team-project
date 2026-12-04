@@ -201,15 +201,30 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
                 }, incidentWorker);
     }
 
+    /** Runs one request on the incident worker and ends its output with exactly one presentRequestComplete. */
     private CompletableFuture<Void> submit(Supplier<CompletableFuture<Void>> work) {
-        return CompletableFuture.supplyAsync(work, incidentWorker).thenCompose(Function.identity())
-                .handleAsync((ignored, error) -> {
-                    if (error != null) {
-                        String message = cause(error).getMessage();
-                        output.presentError(message == null ? "Recovery could not complete." : message);
-                    }
-                    return null;
-                }, incidentWorker);
+        CompletableFuture<Void> accepted;
+        try {
+            accepted = CompletableFuture.supplyAsync(work, incidentWorker).thenCompose(Function.identity());
+        } catch (RuntimeException rejected) {
+            try {
+                output.presentError("Could not complete the recovery request. " + rejected.getMessage());
+            } finally {
+                output.presentRequestComplete();
+            }
+            return done();
+        }
+        return accepted.handleAsync((ignored, error) -> {
+            try {
+                if (error != null) {
+                    String message = cause(error).getMessage();
+                    output.presentError(message == null ? "Recovery could not complete." : message);
+                }
+            } finally {
+                output.presentRequestComplete();
+            }
+            return null;
+        }, incidentWorker);
     }
 
     private static CompletableFuture<Void> done() {

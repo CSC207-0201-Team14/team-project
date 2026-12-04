@@ -21,6 +21,7 @@ import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -73,7 +74,46 @@ public final class RecoveryInteractorChecks {
         asynchronousRecoveryPreservesIncidentUpdates();
         interruptedResultSurvivesRestart();
         persistedRecoverySurvivesRestart();
+        everyRequestEndsWithOneCompletion();
+        rejectedSubmissionIsPresentedAndCompleted();
+        failingPresenterStillCompletesTheRequest();
         System.out.println("UC4 recovery interactor checks passed");
+    }
+
+    private static void everyRequestEndsWithOneCompletion() {
+        Fixture f = new Fixture();
+        f.preview();
+        check(f.output.completions == 1 && f.output.previews.size() == 1, "A preview ends with one completion");
+        f.confirm();
+        check(f.output.completions == 2 && f.output.attempts.size() == 1 && f.output.verifications.size() == 1,
+                "Execution and the verification it starts belong to one request with one completion");
+        f.interactor.verifyResolution(f.incident.getId());
+        f.interactor.loadHistory(f.incident.getId());
+        f.interactor.previewRecovery(f.incident.getId(), UUID.randomUUID());
+        check(f.output.completions == 5 && f.output.errors.size() == 1,
+                "Verification, history and a rejected preview each end with exactly one completion");
+    }
+
+    private static void rejectedSubmissionIsPresentedAndCompleted() {
+        Fixture f = new Fixture();
+        RecoveryInteractor stopped = f.interactor(f.incidents, f.records, command -> {
+            throw new RejectedExecutionException("incident worker stopped");
+        }, Runnable::run);
+        boolean returned = stopped.previewRecovery(f.incident.getId(), f.dbAction().getId())
+                .toCompletableFuture().isDone();
+        check(returned && f.output.completions == 1
+                        && only(f.output.errors).equals("Could not complete the recovery request. incident worker stopped"),
+                "A rejected submission is presented through the output boundary and still completes once");
+        check(f.containers.inspections == 0, "A rejected submission runs nothing");
+    }
+
+    private static void failingPresenterStillCompletesTheRequest() {
+        Fixture f = new Fixture();
+        f.output.failure = new IllegalStateException("view model unavailable");
+        boolean failed = f.interactor.previewRecovery(f.incident.getId(), f.dbAction().getId())
+                .toCompletableFuture().isCompletedExceptionally();
+        check(failed && f.output.completions == 1,
+                "A presenter that throws, even while reporting the error, still ends its request once");
     }
 
     private static void rejectsUnconfirmedRequests() {
@@ -776,9 +816,17 @@ public final class RecoveryInteractorChecks {
         final List<VerificationResult> verifications = new ArrayList<>();
         final List<ResolutionResult> resolutions = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
+        int completions;
+        /** When set, previews and errors throw it, as a broken presenter would. */
+        RuntimeException failure;
 
         @Override
-        public void presentPreview(RecoveryProposal preview) { previews.add(preview); }
+        public void presentPreview(RecoveryProposal preview) {
+            if (failure != null) {
+                throw failure;
+            }
+            previews.add(preview);
+        }
 
         @Override
         public void presentAttempt(RecoveryAttemptResult result) { attempts.add(result); }
@@ -796,7 +844,15 @@ public final class RecoveryInteractorChecks {
         public void presentHistory(IncidentRecoveryRecord record) { }
 
         @Override
-        public void presentError(String message) { errors.add(message); }
+        public void presentError(String message) {
+            if (failure != null) {
+                throw failure;
+            }
+            errors.add(message);
+        }
+
+        @Override
+        public void presentRequestComplete() { completions++; }
     }
 
     private static final class MutableClock extends Clock {

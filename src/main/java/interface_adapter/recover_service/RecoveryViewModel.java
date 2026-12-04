@@ -13,6 +13,7 @@ public final class RecoveryViewModel {
     private RecoveryProposal pendingProposal;
     private String text = "";
     private RecoveryProposal proposal;
+    private volatile boolean closed;
 
     public void addPropertyChangeListener(PropertyChangeListener listener) {
         changes.addPropertyChangeListener(listener);
@@ -22,8 +23,13 @@ public final class RecoveryViewModel {
         changes.removePropertyChangeListener(listener);
     }
 
-    // Workers append before their completion stage finishes. The controller admits the
-    // next request only after this request's output has been transferred on the EDT.
+    /** Called on the EDT when the UI closes. Output still arriving from accepted work is discarded. */
+    public void close() {
+        closed = true;
+    }
+
+    // Workers append before their request completes. The controller admits the next request only after
+    // the presenter's publish for this request has run on the EDT.
     void append(String line) {
         if (pendingText.length() > 0) {
             pendingText.append('\n');
@@ -36,10 +42,15 @@ public final class RecoveryViewModel {
     }
 
     void publish() {
-        text = pendingText.toString();
-        proposal = pendingProposal;
+        String published = pendingText.toString();
+        RecoveryProposal publishedProposal = pendingProposal;
         pendingText.setLength(0);
         pendingProposal = null;
+        if (closed) {
+            return;
+        }
+        text = published;
+        proposal = publishedProposal;
         changes.firePropertyChange(RESULT, null, text);
     }
 

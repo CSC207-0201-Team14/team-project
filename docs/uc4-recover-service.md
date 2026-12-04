@@ -67,6 +67,7 @@ classDiagram
         +presentResolved(ResolutionResult)
         +presentHistory(IncidentRecoveryRecord)
         +presentError(String)
+        +presentRequestComplete()
     }
     class RecoveryInteractor
     class ContainerStateReader {
@@ -138,7 +139,6 @@ classDiagram
     RecoveryInteractor --> RecoveryVerifier
     RecoveryPanel --> RecoveryController
     RecoveryController --> RecoveryInputBoundary
-    RecoveryController --> RecoveryViewModel
     RecoveryPanel --> RecoveryViewModel : observes
     RecoveryPresenter ..|> RecoveryOutputBoundary
     RecoveryPresenter --> RecoveryViewModel
@@ -485,9 +485,14 @@ executor, so UC3 can continue processing failures while Docker is busy. Verifica
 incident in one shared-worker task. The application drains accepted monitoring and recovery work before closing
 the shared worker.
 
-The controller accepts one request at a time so messages from different requests cannot mix. The presenter
-formats each output into the shared view model. When the request completes, the model publishes one change
-on the EDT so the panel can display the full response. The panel drops results for an obsolete selection.
+The controller accepts one request at a time so messages from different requests cannot mix. It depends only on
+`RecoveryInputBoundary`; every outcome, including errors and a submission the worker rejects, reaches the view
+through the output boundary. The presenter formats each output into the shared view model. The interactor ends
+every request with exactly one `presentRequestComplete()`, also when a presenter call throws. The presenter then
+queues one publish on the EDT so the panel can display the full response. Because that publish is queued before
+the request's future completes, the controller admits the next request only after it has run. On shutdown,
+`Sentinel` closes the view model so output from work still draining is discarded. The panel drops results for an
+obsolete selection.
 
 ### Recovery record persistence
 
@@ -503,11 +508,11 @@ loads the record for the selected incident, including after restart.
 |---|---|
 | `ContainerRecoveryPolicyChecks` | Operation per container state; unsuitable states; the restart guard's health cases; health ignored for stopped, paused and OOM containers |
 | `RecoveryVerificationChecks` | Threshold, flapping, monitoring errors, verification and failure windows, dependents, unconfigured services, target-health assessment |
-| `RecoveryInteractorChecks` | Confirmation, stale or unknown actions, manual steps, preview without side effects, re-inspection and re-assessment at execution, a recovered target not being restarted, attempt recording and failures, shared-worker interleaving, verification after restart, storage errors |
+| `RecoveryInteractorChecks` | Confirmation, stale or unknown actions, manual steps, preview without side effects, re-inspection and re-assessment at execution, a recovered target not being restarted, attempt recording and failures, shared-worker interleaving, verification after restart, storage errors, one request completion per call including rejected submissions and failing presenters |
 | `entity.IncidentRecoveryRecordChecks` | Attempt history and verification-start invariants |
 | `JsonRecoveryRecordRepositoryChecks` | JSON round-trip, malformed records, failed write handling, manual verification timestamps |
 | `DockerEngineInspectorChecks` | Simulated Engine inspection and recovery calls, permission errors, timeout, and replay protection |
-| `RecoveryUiChecks` | Swing delivery on the EDT, request shutdown, and stale selection handling |
+| `RecoveryUiChecks` | Swing delivery on the EDT, one published change per request including errors, request serialization, shutdown, and stale selection handling |
 
 Compile with `mvn test-compile dependency:copy-dependencies`, then run each class from the project root, for example:
 

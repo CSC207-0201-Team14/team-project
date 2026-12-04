@@ -8,14 +8,26 @@ import use_case.recover_service.RecoveryProposal;
 import use_case.recover_service.ResolutionResult;
 import use_case.recover_service.VerificationResult;
 
+import javax.swing.SwingUtilities;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
-/** Formats recovery output for the shared view model. */
+/**
+ * Formats recovery output for the shared view model. Lines from one request accumulate in the model and are
+ * published once, on the EDT, when the interactor reports that the request is complete.
+ */
 public final class RecoveryPresenter implements RecoveryOutputBoundary {
     private final RecoveryViewModel model;
+    private final Executor uiThread;
 
     public RecoveryPresenter(RecoveryViewModel model) {
-        this.model = model;
+        this(model, SwingUtilities::invokeLater);
+    }
+
+    public RecoveryPresenter(RecoveryViewModel model, Executor uiThread) {
+        this.model = Objects.requireNonNull(model, "model");
+        this.uiThread = Objects.requireNonNull(uiThread, "uiThread");
     }
 
     @Override
@@ -73,5 +85,10 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
     @Override
     public void presentError(String message) {
         model.append(message);
+    }
+
+    @Override
+    public void presentRequestComplete() {
+        uiThread.execute(model::publish);
     }
 }

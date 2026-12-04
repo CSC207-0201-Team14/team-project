@@ -18,4 +18,10 @@ public interface RecoveryOutputBoundary {
     void presentHistory(IncidentRecoveryRecord record);
 
     void presentError(String message);
+
+    /**
+     * Called exactly once after all output for one input-boundary call, including after errors.
+     * Presenters may batch the preceding output and deliver it to the view here.
+     */
+    void presentRequestComplete();
 }
