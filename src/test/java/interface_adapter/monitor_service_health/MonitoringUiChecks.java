@@ -8,6 +8,7 @@ import entity.MonitoringTarget;
 import entity.Service;
 import entity.ServiceHealth;
 import use_case.monitor_service_health.MonitoringSessionInputBoundary;
+import use_case.monitor_service_health.MonitoringStartResult;
 import view.monitor_service_health.MonitoringView;
 
 import javax.swing.JButton;
@@ -304,6 +305,11 @@ public final class MonitoringUiChecks {
         private final Map<UUID, Service> active = new HashMap<>();
 
         @Override public void startMonitoring(Service service) { active.putIfAbsent(service.getId(), service); }
+        @Override
+        public MonitoringStartResult startAll(List<Service> services) {
+            throw new AssertionError("Single-service UI checks should not start a batch");
+        }
+
         @Override public void stopMonitoring(UUID serviceId) { active.remove(serviceId); }
         @Override public void stopAll() { active.clear(); }
         @Override public boolean isMonitoring(UUID serviceId) { return active.containsKey(serviceId); }
