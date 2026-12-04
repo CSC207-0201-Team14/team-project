@@ -332,9 +332,11 @@ Sentinel stores its local data in `~/.sentinel` and recovery records in `~/.sent
 
 1. In **Configure**, save a system with an HTTP service, a Docker service, and a dependency between them.
    Use the [demo system](demo-system/README.md) for a matching set of runnable services and sample configuration.
-2. In **Monitor**, select each service and click **Start**. Check that each service has its own result
-   history. Use **Check once** to test a selected service with no active session. Use **Filter results**
-   to inspect passed checks, failed responses, or monitoring errors.
+2. In **Monitor**, select a system and click **Start all**. Check that each service has its own result history.
+   **Start all** reports how many services started, were already running, or failed to start. Use **Start**
+   for just the selected service.
+   **Stop all** stops monitoring across every system. Use **Check once** for a service with no active
+   session, and **Filter results** to inspect passed checks, failed responses, or monitoring errors.
 3. Trigger one of the demo faults. Wait until the failed checks reach the configured failure threshold,
    then open the incident. Check which services actually failed and which are only potentially affected.
 4. Use **Go to recovery** to find the recovery controls. Preview and confirm a supported operation,
@@ -347,6 +349,7 @@ Sentinel stores its local data in `~/.sentinel` and recovery records in `~/.sent
 
 | What you see | What to check |
 | --- | --- |
+| **Start all** is disabled | Select a saved system with at least one service that is currently stopped. |
 | **Monitor** has no services | Save at least one service in **Configure**, then select its system in **Monitor**. Unsaved drafts do not populate the picker. |
 | The table looks empty while checks are running | Set **Filter results** to **All outcomes** and verify the selected service. The footer distinguishes a filter with no matches from a service with no recorded checks. |
 | A Docker result shows `MONITORING_ERROR` | Confirm that Docker Desktop or Engine is running and that Sentinel can access it. A response such as HTTP 503 is a failed check. A transport error means the check could not determine health. |
