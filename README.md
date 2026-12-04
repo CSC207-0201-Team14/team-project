@@ -285,13 +285,19 @@ suggested target before confirming an operation.
 | --- | --- |
 | UC1's teal palette, white cards, and rounded buttons across the tabs | Shared colors and controls give the four use cases a consistent appearance. Teal emphasizes common actions such as saving, starting monitoring, and checking recovery progress. |
 | Plain-text health and outcome labels | Labels such as `UNHEALTHY` and `FAIL` carry meaning directly. Color reinforces the text. |
-| Monitor controls above the check history | System and service selection, session status, and the target stay together while the results table has room to grow. The outcome filter narrows the table without changing the saved results. Long values can be read in tooltips. |
+| Monitor controls above the check history | System and service selection, session status, and the target stay together while the results table has room to grow. The outcome filter narrows the table without changing the saved results. The table follows the newest visible check, and long values can be read in tooltips. |
 | Incident list beside scrollable detail cards | The selected incident remains visible while the developer reads evidence, suspected causes, next steps, or recovery history. **Go to recovery** scrolls to the controls for the current incident. |
 | Separate preview, confirmation, and verification controls | A recommendation can be inspected before any operation. Verification and recovery history have their own controls. |
 | Labelled pickers, focus outlines, and a shared minimum window size | These keep form relationships and keyboard focus visible and give the controls room when the window is resized. |
 
 [SentinelStyle](src/main/java/view/SentinelStyle.java) supplies the shared Swing presentation.
 Controllers and use cases still own feature behavior and recovery authorization.
+
+All four ViewModels use Java's `PropertyChangeSupport` with named events and the same
+`addPropertyChangeListener` and `removePropertyChangeListener` methods. The Swing panels subscribe
+to those events, which is how Sentinel applies the Observer pattern. Configure, Monitor, and
+Incidents allow presenters to publish through a test executor while the desktop uses the Swing
+event thread. Recovery publishes its completed request through the controller's UI executor.
 
 ---
 
@@ -377,15 +383,18 @@ To run a different check, replace `app.ConfigurationSharingChecks` with the clas
 | Domain invariants | `entity.DomainChecks` |
 | UC1 configuration validation | `use_case.configure_monitored_system.ConfigurationInteractorChecks` |
 | UC1 JSON storage | `data_access.configuration.JsonConfigurationRepositoryChecks` |
+| UC1 presenter and Observer notifications | `interface_adapter.configuration.ConfigurationPresenterChecks` |
 | Configure updates to Monitor and Incidents | `app.ConfigurationSharingChecks` |
 | UC2 Monitor controls, outcome filters, history and view model | `interface_adapter.monitor_service_health.MonitoringUiChecks` |
 | UC3 diagnosis, repositories and adapters | `use_case.investigate_incident.InvestigateIncidentCheckSuite` |
 | UC3 incident selection, refresh, evidence, and recovery shortcut | `view.IncidentUiChecks` |
 | UC4 recovery and verification behavior | `use_case.recover_service.RecoveryInteractorChecks`, `use_case.recover_service.RecoveryVerificationChecks` |
 | UC4 recovery panel and confirmation guards | `view.RecoveryUiChecks` |
+| Configure minimum size, toolbar alignment, and Monitor auto-scroll | `view.SentinelWindowLayoutChecks` |
 | Docker Engine adapter over simulated HTTP | `data_access.docker.DockerEngineInspectorChecks` |
 
-The Swing checks can run without opening a desktop window. The sample Docker workload is used
+The Swing checks can run headlessly, apart from `SentinelWindowLayoutChecks`, which opens a real
+window to test minimum-size layout and scrolling. The sample Docker workload is used
 for the [manual end-to-end demo](demo-system/README.md).
 
 ## Architecture Guides

@@ -76,7 +76,8 @@ public final class RecoveryUiChecks {
             require(!button(panel.get(), "Confirm operation").isEnabled(),
                     "A late preview cannot authorize a replaced recommendation on the same incident");
             pending.work = new CompletableFuture<>();
-            recoveryModel.addListener(event -> deliveredOnEdt.set(SwingUtilities.isEventDispatchThread()));
+            recoveryModel.addPropertyChangeListener(event -> deliveredOnEdt.set(
+                    RecoveryViewModel.RESULT.equals(event.getPropertyName()) && SwingUtilities.isEventDispatchThread()));
             controller.history(incidentId);
         });
         presenter.presentVerification(new VerificationResult(incidentId,
@@ -96,7 +97,7 @@ public final class RecoveryUiChecks {
         AtomicBoolean deliveredAfterClose = new AtomicBoolean();
         SwingUtilities.invokeAndWait(() -> {
             pending.work = new CompletableFuture<>();
-            recoveryModel.addListener(event -> deliveredAfterClose.set(true));
+            recoveryModel.addPropertyChangeListener(event -> deliveredAfterClose.set(true));
             controller.history(incidentId);
             drained.set(controller.stopAccepting());
             require(!drained.get().toCompletableFuture().isDone(), "Shutdown waits for accepted work");

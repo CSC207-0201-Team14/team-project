@@ -5,6 +5,7 @@ import entity.MonitoredSystem;
 import entity.Service;
 import interface_adapter.monitor_service_health.MonitoringController;
 import interface_adapter.monitor_service_health.MonitoringViewModel;
+import interface_adapter.monitor_service_health.MonitoringViewModel.HistoryFilter;
 import view.SentinelStyle;
 
 import javax.swing.BoxLayout;
@@ -15,6 +16,7 @@ import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import java.awt.BorderLayout;
@@ -23,6 +25,8 @@ import java.awt.Component;
 import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridLayout;
+import java.awt.event.HierarchyEvent;
+import java.beans.PropertyChangeEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -57,6 +61,8 @@ public final class MonitoringView extends JPanel {
             return false;
         }
     };
+
+    private final JTable historyTable = new JTable(tableModel);
 
     public MonitoringView(MonitoringController controller, MonitoringViewModel viewModel) {
         this.controller = Objects.requireNonNull(controller, "controller");
@@ -105,9 +111,12 @@ public final class MonitoringView extends JPanel {
             controller.stopAll();
             refresh();
         });
-        historyFilter.addActionListener(event -> refreshHistory());
-        viewModel.addPropertyChangeListener(event -> refresh());
+        historyFilter.setSelectedItem(viewModel.getHistoryFilter());
+        historyFilter.addActionListener(event -> viewModel.setHistoryFilter(
+                (HistoryFilter) historyFilter.getSelectedItem()));
+        viewModel.addPropertyChangeListener(this::modelChanged);
         refresh();
+        refreshHistory();
     }
 
     private JPanel buildToolbar() {
@@ -149,8 +158,13 @@ public final class MonitoringView extends JPanel {
     }
 
     private JPanel buildHistory() {
-        JTable table = new JTable(tableModel);
+        JTable table = historyTable;
         table.getAccessibleContext().setAccessibleName("Check history");
+        table.addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && table.isShowing()) {
+                SwingUtilities.invokeLater(this::scrollToNewestCheck);
+            }
+        });
         table.setFillsViewportHeight(true);
         table.setRowHeight(Math.max(26, table.getFontMetrics(table.getFont()).getHeight() + 8));
         table.setShowVerticalLines(false);
@@ -245,6 +259,32 @@ public final class MonitoringView extends JPanel {
         viewModel.selectService(selected == null ? null : selected.getId());
     }
 
+    private void modelChanged(PropertyChangeEvent event) {
+        switch (event.getPropertyName()) {
+            case MonitoringViewModel.RESULT:
+                HealthCheckResult result = (HealthCheckResult) event.getNewValue();
+                Service service = selectedService();
+                if (service != null && service.getId().equals(result.getServiceId())) {
+                    refreshHistory();
+                }
+                break;
+            case MonitoringViewModel.FILTER:
+                historyFilter.setSelectedItem(viewModel.getHistoryFilter());
+                refreshHistory();
+                break;
+            case MonitoringViewModel.SELECTION:
+                refresh();
+                refreshHistory();
+                break;
+            case MonitoringViewModel.HEALTH:
+            case MonitoringViewModel.ERROR:
+                refresh();
+                break;
+            default:
+                break;
+        }
+    }
+
     private void refresh() {
         Service service = selectedService();
         boolean running = service != null && controller.isMonitoring(service.getId());
@@ -271,7 +311,6 @@ public final class MonitoringView extends JPanel {
                         .orElseGet(() -> service.getMonitoringTarget().getContainerId().orElse("")));
         targetLabel.setToolTipText(service == null ? null : targetLabel.getText());
         historyFilter.setEnabled(service != null);
-        refreshHistory();
         String error = viewModel.getErrorMessage();
         errorLabel.setVisible(!error.isEmpty());
         errorLabel.setText(error.isEmpty() ? "" : "Error: " + error);
@@ -279,49 +318,31 @@ public final class MonitoringView extends JPanel {
     }
 
     private void refreshHistory() {
-        HistoryFilter filter = (HistoryFilter) historyFilter.getSelectedItem();
-        List<HealthCheckResult> results = viewModel.getResults();
+        List<HealthCheckResult> results = viewModel.getFilteredResults();
         tableModel.setRowCount(0);
         for (HealthCheckResult result : results) {
-            if (filter.matches(result.getOutcome())) {
-                tableModel.addRow(new Object[]{result.getTimestamp().toString(), result.getOutcome(),
-                        result.getResponseTimeMs().isPresent() ? result.getResponseTimeMs().getAsLong() : "",
-                        result.getMessage()});
-            }
+            tableModel.addRow(new Object[]{result.getTimestamp().toString(), result.getOutcome(),
+                    result.getResponseTimeMs().isPresent() ? result.getResponseTimeMs().getAsLong() : "",
+                    result.getMessage()});
         }
         int count = tableModel.getRowCount();
-        if (results.isEmpty()) {
+        int total = viewModel.getResultCount();
+        if (total == 0) {
             historySummary.setText("No checks recorded for this service.");
         } else if (count == 0) {
-            historySummary.setText("No matching checks among " + results.size() + " recorded.");
-        } else if (filter == HistoryFilter.ALL) {
+            historySummary.setText("No matching checks among " + total + " recorded.");
+        } else if (viewModel.getHistoryFilter() == HistoryFilter.ALL) {
             historySummary.setText(count + (count == 1 ? " check recorded" : " checks recorded"));
         } else {
-            historySummary.setText("Showing " + count + " of " + results.size() + " checks");
+            historySummary.setText("Showing " + count + " of " + total + " checks");
         }
+        SwingUtilities.invokeLater(this::scrollToNewestCheck);
     }
 
-    private enum HistoryFilter {
-        ALL("All outcomes", null),
-        PASSED("Passed", HealthCheckResult.Outcome.PASS),
-        FAILED("Failed", HealthCheckResult.Outcome.FAIL),
-        ERRORS("Monitoring errors", HealthCheckResult.Outcome.MONITORING_ERROR);
-
-        private final String label;
-        private final HealthCheckResult.Outcome outcome;
-
-        HistoryFilter(String label, HealthCheckResult.Outcome outcome) {
-            this.label = label;
-            this.outcome = outcome;
-        }
-
-        boolean matches(HealthCheckResult.Outcome candidate) {
-            return outcome == null || outcome == candidate;
-        }
-
-        @Override
-        public String toString() {
-            return label;
+    private void scrollToNewestCheck() {
+        int lastRow = historyTable.getRowCount() - 1;
+        if (lastRow >= 0) {
+            historyTable.scrollRectToVisible(historyTable.getCellRect(lastRow, 0, true));
         }
     }
 

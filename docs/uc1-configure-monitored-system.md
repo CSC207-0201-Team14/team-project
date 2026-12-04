@@ -33,7 +33,7 @@ failures, and UC4 performs and verifies recovery.
 | Use case (`use_case.configure_monitored_system`) | `ConfigurationInteractor`, `ConfigurationInputBoundary`, `ConfigurationOutputBoundary` | Coordinate load and save, validate the draft, and report results or errors. |
 | Use-case data | `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
 | Use-case repository port | `ConfigurationRepository`, `ConfigurationStoreException` | Define how callers list, look up and replace saved configurations and how failures are reported. |
-| Interface adapters (`interface_adapter.configuration`) | `ConfigurationController`, `ConfigurationPresenter` | Dispatch configuration requests to the worker and marshal presenter callbacks onto Swing's Event Dispatch Thread (EDT). |
+| Interface adapters (`interface_adapter.configuration`) | `ConfigurationController`, `ConfigurationPresenter`, `ConfigurationViewModel` | Dispatch configuration requests to the worker and publish saved systems or errors to observers on Swing's Event Dispatch Thread (EDT). |
 | Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form and unsaved draft, show the lists and dialogs, and style the editor. |
 | Data access (`data_access.configuration`) | `JsonConfigurationRepository` | Convert systems to and from JSON, write replacements, and handle unreadable files. |
 | Shared read adapter | `ConfigurationReader`, `ConfigurationSnapshot`, `ConfigurationRepositoryReader` | Let investigation and recovery read the saved configuration through their shared read interface. |
@@ -74,6 +74,7 @@ classDiagram
     class ConfigurationLoadResult
     class ConfigurationController
     class ConfigurationPresenter
+    class ConfigurationViewModel
     class JsonConfigurationRepository
 
     ConfigurationController --> ConfigurationInputBoundary
@@ -84,6 +85,7 @@ classDiagram
     ConfigurationInput --> ServiceInput
     ConfigurationRepository --> ConfigurationLoadResult
     ConfigurationPresenter ..|> ConfigurationOutputBoundary
+    ConfigurationPresenter --> ConfigurationViewModel : publishes results
     JsonConfigurationRepository ..|> ConfigurationRepository
 ```
 
@@ -146,6 +148,7 @@ classDiagram
     class SentinelStyle
     class ConfigurationController
     class ConfigurationPresenter
+    class ConfigurationViewModel
     class ConfigurationRepository
     class ConfigurationReader {
         <<interface>>
@@ -155,7 +158,10 @@ classDiagram
     class MonitoringView
     class IncidentView
 
-    Sentinel --> ConfigurationPresenter : wires shared callbacks
+    Sentinel --> ConfigurationPresenter : wires presenter
+    Sentinel --> ConfigurationViewModel : observes saved roster
+    ConfigurationPresenter --> ConfigurationViewModel : publishes results
+    ConfigurationView --> ConfigurationViewModel : observes results
     Sentinel --> MonitoringView : supplies saved systems
     Sentinel --> IncidentView : supplies system IDs and names
     ConfigurationView --> ConfigurationController : submits draft
@@ -180,7 +186,8 @@ sequenceDiagram
     participant UC1 as ConfigurationInteractor
     participant Store as ConfigurationRepository
     participant Presenter as ConfigurationPresenter
-    participant Tabs as Sentinel sharedSystemList
+    participant Model as ConfigurationViewModel
+    participant Tabs as Sentinel shareConfiguration
 
     Editor->>Controller: Load on connect or Reload
     Controller->>UC1: Run loadSystems on the configuration worker
@@ -188,13 +195,15 @@ sequenceDiagram
     alt Directory can be listed or has not been created
         Store-->>UC1: Valid systems and skipped filenames
         UC1->>Presenter: presentSystems
-        Presenter->>Tabs: Deliver the list on the Swing EDT
-        Tabs->>Editor: Load the selected system and show any skip warning
+        Presenter->>Model: Publish SYSTEMS on the Swing EDT
+        Model-->>Editor: Load the selected system and show any skip warning
+        Model-->>Tabs: Notify the roster observer
         Tabs->>Tabs: Refresh Monitor and Incidents system pickers
     else Repository cannot list the directory
         Store-->>UC1: ConfigurationStoreException
         UC1->>Presenter: presentError
-        Presenter->>Editor: Show the load error on the EDT
+        Presenter->>Model: Publish ERROR on the Swing EDT
+        Model-->>Editor: Show the load error
     end
 ```
 
@@ -212,7 +221,8 @@ sequenceDiagram
     participant UC1 as ConfigurationInteractor
     participant Store as ConfigurationRepository
     participant Presenter as ConfigurationPresenter
-    participant Tabs as Sentinel sharedSystemList
+    participant Model as ConfigurationViewModel
+    participant Tabs as Sentinel shareConfiguration
 
     Developer->>Editor: Save configuration
     Editor->>Controller: Submit the complete ConfigurationInput
@@ -220,19 +230,22 @@ sequenceDiagram
     UC1->>UC1: Parse service settings and construct domain objects
     alt Validation fails
         UC1->>Presenter: presentError
-        Presenter->>Editor: Show validation error and keep the draft
+        Presenter->>Model: Publish ERROR on the Swing EDT
+        Model-->>Editor: Show validation error and keep the draft
     else Draft is valid
         UC1->>Store: Replace the saved system by ID
         alt Save succeeds
             Store-->>UC1: Write completed
             UC1->>Presenter: presentSaved
-            Presenter->>Tabs: Deliver saved system on the Swing EDT
-            Tabs->>Editor: Reopen the saved version
+            Presenter->>Model: Publish SAVED on the Swing EDT
+            Model-->>Editor: Reopen the saved version
+            Model-->>Tabs: Notify the roster observer
             Tabs->>Tabs: Update Monitor and Incidents
         else Save fails
             Store-->>UC1: ConfigurationStoreException
             UC1->>Presenter: presentError
-            Presenter->>Editor: Show write error and keep the draft
+            Presenter->>Model: Publish ERROR on the Swing EDT
+            Model-->>Editor: Show write error and keep the draft
         end
     end
 ```
@@ -245,7 +258,7 @@ reenables its controls so the developer can correct the draft or retry the save.
 
 ```mermaid
 sequenceDiagram
-    participant App as Sentinel sharedSystemList
+    participant App as Sentinel shareConfiguration
     participant Incidents as IncidentView
     participant Monitor as MonitoringView
     participant Sessions as MonitoringController
@@ -355,7 +368,7 @@ systems lets developers keep working while the warning identifies the file that 
 
 ## Cross-use-case integration
 
-On startup or reload, `Sentinel.sharedSystemList` distributes the complete roster. After a save, it
+On startup or reload, `Sentinel.shareConfiguration` distributes the complete roster. After a save, it
 distributes the one system that changed by ID. The other systems stay in each tab's picker.
 
 ### Monitor
@@ -404,6 +417,17 @@ serializes those operations within the application. The presenter uses `SwingUti
 to update Swing on the EDT. Configure disables conflicting actions while work is in progress, and
 the window asks Configure whether it can close before shutting down the worker.
 
+### Publish state through the Observer pattern
+
+`ConfigurationPresenter` calls `ConfigurationViewModel` through an injected `Executor`. The default
+queues publication on the Swing EDT. A unit test can supply a queue or a direct executor and verify
+the published state without starting Swing. The model exposes `SYSTEMS`, `SAVED`, and `ERROR` events
+through `addPropertyChangeListener` and `removePropertyChangeListener`. Configure observes all three.
+`Sentinel` listens for roster updates and forwards them to the other tabs.
+
+The Swing panel still owns the editable draft and confirmation dialogs. The model publishes the
+results of completed requests so the presenter can be tested independently of any Swing widget.
+
 ### Share saved results at the composition root
 
 `Sentinel` knows about the three concrete views and forwards the configuration presenter result to them.
@@ -416,6 +440,7 @@ system. The tradeoff is that adding another consumer requires a wiring change in
 | --- | --- |
 | [`ConfigurationInteractorChecks`](../src/test/java/use_case/configure_monitored_system/ConfigurationInteractorChecks.java) | Successful edits, draft validation, skipped-file output, and retry after a storage error. |
 | [`JsonConfigurationRepositoryChecks`](../src/test/java/data_access/configuration/JsonConfigurationRepositoryChecks.java) | JSON round trips and replacements, directory and file errors, and loading good files alongside invalid ones. |
+| [`ConfigurationPresenterChecks`](../src/test/java/interface_adapter/configuration/ConfigurationPresenterChecks.java) | Named notifications, listener removal, retries with identical errors, and presenter delivery through a test executor. |
 | [`ConfigurationSharingChecks`](../src/test/java/app/ConfigurationSharingChecks.java) | Loading, adding, and editing a system updates Monitor and Incidents. It checks that a rename preserves the system ID, service updates reach Monitor, and Incidents requests the same ID after a rename. |
 
 The sharing check exercises the real Swing panels, controller, interactor, presenter and JSON storage

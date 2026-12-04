@@ -409,7 +409,8 @@ updated service is an explicit developer action. A check already running may sti
 Manual checks use `SwingWorker`. Periodic checks use one `ScheduledThreadPoolExecutor` with fixed delay,
 and session cancellation marks callbacks inactive and cancels future executions without interruption.
 Unexpected runtime errors in a periodic check are presented so later scheduled checks can still run.
-`MonitoringPresenter` posts result, error and health changes to the EDT. `MonitoringViewModel` keeps
+`MonitoringPresenter` publishes result, error and health updates through an injected executor. The default
+uses Swing’s EDT and a unit test can provide its own executor. `MonitoringViewModel` keeps
 observations and health by service ID, so another service's callback does not replace the selection.
 Errors are application-wide because the output boundary supplies no service ID for error messages.
 
@@ -426,7 +427,10 @@ responsive and allowing the check's event submission to complete. Closing is ide
   strategy from configuration. Transport choice stays out of `MonitoringInteractor`.
 - **Adapter.** The Docker inspector maps Engine JSON into a small inspection value, while the checker
   maps it into domain observations. UC3's connector and lookup reader translate between use-case ports.
-- **Observer.** The view model uses `PropertyChangeSupport` to notify the view after presenter updates.
+- **Observer.** `MonitoringViewModel` publishes named selection, result, health, filter, and error events
+  through `addPropertyChangeListener` and `removePropertyChangeListener`. It owns the selected outcome
+  filter and provides matching results. The Monitor view scrolls the table to the newest visible check
+  when selected history changes and when the tab becomes visible.
   The explicit failure listener is a synchronous acknowledgement boundary, with retry managed by UC2.
 - **Pure evaluation and stable event identity.** Initial replay and incremental appends use the same
   threshold rules and deterministic IDs. Missed intervals are processed after transient read failures.

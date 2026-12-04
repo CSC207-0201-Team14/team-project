@@ -18,13 +18,17 @@ import javax.swing.JTable;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
+import java.beans.PropertyChangeListener;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalLong;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.function.Predicate;
 
@@ -33,6 +37,7 @@ public final class MonitoringUiChecks {
     private static final UUID SYSTEM_ID = UUID.randomUUID();
 
     public static void main(String[] args) throws Exception {
+        presenterUsesInjectedExecutor();
         SwingUtilities.invokeAndWait(() -> {
             keepsResultsWithTheirService();
             stopsObsoleteSessions();
@@ -199,6 +204,36 @@ public final class MonitoringUiChecks {
             }
         }
         throw new AssertionError("Missing history filter " + label);
+    }
+
+    private static void presenterUsesInjectedExecutor() {
+        MonitoringViewModel model = new MonitoringViewModel();
+        Queue<Runnable> pending = new ArrayDeque<>();
+        MonitoringPresenter presenter = new MonitoringPresenter(model, pending::add);
+        List<String> events = new ArrayList<>();
+        PropertyChangeListener listener = event -> events.add(event.getPropertyName());
+        model.addPropertyChangeListener(listener);
+
+        UUID id = UUID.randomUUID();
+        model.selectService(id);
+        var result = observation(id, HealthCheckResult.Outcome.PASS);
+        presenter.presentCheckResult(result);
+        presenter.presentHealth(ServiceHealth.evaluated(HealthStatus.HEALTHY, result));
+        presenter.presentError("Test error");
+        require(events.equals(List.of(MonitoringViewModel.SELECTION)) && model.getResults().isEmpty(),
+                "Presentation waits for the injected executor");
+        while (!pending.isEmpty()) {
+            pending.remove().run();
+        }
+        require(events.equals(List.of(MonitoringViewModel.SELECTION, MonitoringViewModel.RESULT,
+                        MonitoringViewModel.HEALTH, MonitoringViewModel.ERROR)),
+                "Observers receive named events when the executor runs");
+        require(model.getResults().equals(List.of(result)) && model.getHealthStatus() == HealthStatus.HEALTHY,
+                "The injected executor can publish the result and health without Swing");
+        model.removePropertyChangeListener(listener);
+        model.setHistoryFilter(MonitoringViewModel.HistoryFilter.FAILED);
+        require(events.size() == 4 && model.getFilteredResults().isEmpty() && model.getResultCount() == 1,
+                "Filtering lives in the model and removing a listener stops notifications");
     }
 
     private static void presenterDeliversOnEdt() throws Exception {

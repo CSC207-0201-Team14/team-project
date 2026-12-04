@@ -44,7 +44,11 @@ final class RecoveryPanel extends JPanel {
     RecoveryPanel(RecoveryController controller, RecoveryViewModel model, Runnable refreshDetails) {
         this.controller = controller;
         this.refreshDetails = refreshDetails;
-        model.addListener(event -> showResult(model));
+        model.addPropertyChangeListener(event -> {
+            if (RecoveryViewModel.RESULT.equals(event.getPropertyName())) {
+                showResult(model);
+            }
+        });
         setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
         setOpaque(false);
         add(buildRecommendationArea());

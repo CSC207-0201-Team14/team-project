@@ -13,6 +13,7 @@ import infrastructure.scheduling.ExecutorMonitoringScheduler;
 import infrastructure.scheduling.SingleThreadIncidentWorker;
 import interface_adapter.configuration.ConfigurationController;
 import interface_adapter.configuration.ConfigurationPresenter;
+import interface_adapter.configuration.ConfigurationViewModel;
 import interface_adapter.investigate_incident.ConfigurationRepositoryReader;
 import interface_adapter.investigate_incident.IncidentFailureConnector;
 import interface_adapter.investigate_incident.IncidentPresenter;
@@ -111,7 +112,8 @@ public final class Sentinel implements AutoCloseable {
 
     private void open() {
         ExecutorService configurationWorker = Executors.newSingleThreadExecutor();
-        ConfigurationView configurationView = new ConfigurationView();
+        ConfigurationViewModel configurationModel = new ConfigurationViewModel();
+        ConfigurationView configurationView = new ConfigurationView(configurationModel);
 
         IncidentViewModel incidentViewModel = new IncidentViewModel();
         RecoveryViewModel recoveryModel = new RecoveryViewModel();
@@ -130,8 +132,9 @@ public final class Sentinel implements AutoCloseable {
         MonitoringView monitoringView = new MonitoringView(monitoringController, monitoringViewModel);
         incidentView.connect(new InvestigateIncidentController(runtime.getInvestigation().getInvestigation()));
 
+        shareConfiguration(configurationModel, incidentView, monitoringView);
         ConfigurationInteractor configuration = new ConfigurationInteractor(configurations,
-                new ConfigurationPresenter(sharedSystemList(configurationView, incidentView, monitoringView)));
+                new ConfigurationPresenter(configurationModel));
 
         SentinelWindow window = new SentinelWindow(configurationView,
                 monitoringView, incidentView,
@@ -144,35 +147,26 @@ public final class Sentinel implements AutoCloseable {
         window.setVisible(true);
     }
 
-    /**
-     * Shares saved configuration with the Configure, Monitor and Incidents & Recovery panels.
-     * Monitor receives complete systems and Incidents receives their IDs and display names.
-     */
-    static ConfigurationPresenter.View sharedSystemList(ConfigurationView configurationView,
-                                                       IncidentView incidentView,
-                                                       MonitoringView monitoringView) {
-        return new ConfigurationPresenter.View() {
-            @Override
-            public void showSystems(List<MonitoredSystem> systems, List<String> skippedFiles) {
-                configurationView.showSystems(systems, skippedFiles);
-                Map<UUID, String> names = new LinkedHashMap<>();
-                systems.forEach(system -> names.put(system.getId(), system.getName()));
-                incidentView.showSystems(names);
-                monitoringView.showSystems(systems);
+    /** Forwards the saved roster to the other tabs when the configuration view model publishes it. */
+    static void shareConfiguration(ConfigurationViewModel model, IncidentView incidents, MonitoringView monitoring) {
+        model.addPropertyChangeListener(event -> {
+            switch (event.getPropertyName()) {
+                case ConfigurationViewModel.SYSTEMS:
+                    List<MonitoredSystem> systems = model.getLoaded().getSystems();
+                    Map<UUID, String> names = new LinkedHashMap<>();
+                    systems.forEach(system -> names.put(system.getId(), system.getName()));
+                    incidents.showSystems(names);
+                    monitoring.showSystems(systems);
+                    break;
+                case ConfigurationViewModel.SAVED:
+                    MonitoredSystem system = model.getSaved();
+                    incidents.showSavedSystem(system.getId(), system.getName());
+                    monitoring.showSavedSystem(system);
+                    break;
+                default:
+                    break;
             }
-
-            @Override
-            public void showSaved(MonitoredSystem system) {
-                configurationView.showSaved(system);
-                incidentView.showSavedSystem(system.getId(), system.getName());
-                monitoringView.showSavedSystem(system);
-            }
-
-            @Override
-            public void showError(String message) {
-                configurationView.showError(message);
-            }
-        };
+        });
     }
 
     /** Builds UC2 and UC3 with one observation store and one clock. Call checks off the EDT. */

@@ -92,7 +92,7 @@ public final class IncidentView extends JPanel {
         incidentList.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         incidentList.setCellRenderer(new IncidentRowRenderer());
         incidentList.getAccessibleContext().setAccessibleName("Incidents, newest first");
-        JPanel listSection = SentinelStyle.section("Incidents (newest first)", SentinelStyle.scroll(incidentList));
+        JPanel listSection = SentinelStyle.section("Incidents", SentinelStyle.scroll(incidentList));
         listSection.setMinimumSize(new Dimension(230, 120));
         listSection.setPreferredSize(new Dimension(300, 300));
 

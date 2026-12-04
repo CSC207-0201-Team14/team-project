@@ -6,7 +6,7 @@ import entity.MonitoringPolicy;
 import entity.MonitoringTarget;
 import entity.Service;
 import interface_adapter.configuration.ConfigurationController;
-import interface_adapter.configuration.ConfigurationPresenter;
+import interface_adapter.configuration.ConfigurationViewModel;
 import use_case.configure_monitored_system.ConfigurationInput;
 import use_case.configure_monitored_system.ServiceInput;
 
@@ -31,11 +31,11 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
-import java.awt.FlowLayout;
 import java.awt.Font;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
+import java.beans.PropertyChangeEvent;
 import java.math.BigDecimal;
 import java.net.URI;
 import java.time.Duration;
@@ -44,10 +44,11 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /** Use Case 1 panel, shown as the Configure tab of the main window. */
-public final class ConfigurationView extends JPanel implements ConfigurationPresenter.View {
+public final class ConfigurationView extends JPanel {
     private final JTextField name = new JTextField();
     private final JTextArea description = new JTextArea(2, 28);
     private final JComboBox<String> savedSystems = new JComboBox<>();
@@ -75,8 +76,9 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
     private boolean mapChanged;
     private boolean busy;
 
-    public ConfigurationView() {
+    public ConfigurationView(ConfigurationViewModel model) {
         super(new BorderLayout());
+        Objects.requireNonNull(model, "model");
         JPanel content = new JPanel(new BorderLayout(8, 10));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         add(content, BorderLayout.CENTER);
@@ -106,7 +108,8 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
 
         serviceList.addListSelectionListener(event -> updateActions());
         dependencyList.addListSelectionListener(event -> updateActions());
-        setMinimumSize(new Dimension(760, 360));
+        setMinimumSize(content.getMinimumSize());
+        model.addPropertyChangeListener(event -> showConfigurationResult(model, event));
         openDraft(null);
     }
 
@@ -145,8 +148,23 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
         requestLoad(controller);
     }
 
-    @Override
-    public void showSystems(List<MonitoredSystem> loaded, List<String> skippedFiles) {
+    private void showConfigurationResult(ConfigurationViewModel model, PropertyChangeEvent event) {
+        switch (event.getPropertyName()) {
+            case ConfigurationViewModel.SYSTEMS:
+                showSystems(model.getLoaded().getSystems(), model.getLoaded().getSkippedFiles());
+                break;
+            case ConfigurationViewModel.SAVED:
+                showSaved(model.getSaved());
+                break;
+            case ConfigurationViewModel.ERROR:
+                showError(model.getError());
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void showSystems(List<MonitoredSystem> loaded, List<String> skippedFiles) {
         MonitoredSystem selected = loaded.stream().filter(system -> system.getId().equals(systemId))
                 .findFirst().orElseGet(() -> loaded.isEmpty() ? null : loaded.get(0));
         systems.clear();
@@ -167,8 +185,7 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
                 "Configuration warning", JOptionPane.WARNING_MESSAGE);
     }
 
-    @Override
-    public void showSaved(MonitoredSystem system) {
+    private void showSaved(MonitoredSystem system) {
         systems.removeIf(saved -> saved.getId().equals(system.getId()));
         systems.add(system);
         systems.sort(Comparator.comparing(MonitoredSystem::getName, String.CASE_INSENSITIVE_ORDER)
@@ -178,8 +195,7 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
         setBusy(false, "Configuration saved");
     }
 
-    @Override
-    public void showError(String message) {
+    private void showError(String message) {
         setBusy(false, "Configuration error");
         JOptionPane.showMessageDialog(this, message, "Configuration error", JOptionPane.ERROR_MESSAGE);
     }
@@ -205,14 +221,16 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
         Dimension pickerMinimum = picker.getMinimumSize();
         picker.setMinimumSize(new Dimension(Math.max(pickerMinimum.width, 220), pickerMinimum.height));
 
-        JPanel systemActions = SentinelStyle.surface(new FlowLayout(FlowLayout.TRAILING, 8, 0));
+        JPanel systemActions = SentinelStyle.surface(new GridLayout(1, 0, 8, 0));
         systemActions.add(newSystem);
         systemActions.add(reload);
         systemActions.add(save);
 
+        JPanel alignedActions = SentinelStyle.surface(new BorderLayout());
+        alignedActions.add(systemActions, BorderLayout.SOUTH);
         JPanel toolbar = SentinelStyle.surface(new BorderLayout(12, 0));
         toolbar.add(picker, BorderLayout.CENTER);
-        toolbar.add(systemActions, BorderLayout.EAST);
+        toolbar.add(alignedActions, BorderLayout.EAST);
         header.add(toolbar, BorderLayout.NORTH);
 
         description.setLineWrap(true);
@@ -226,6 +244,7 @@ public final class ConfigurationView extends JPanel implements ConfigurationPres
         addSystemField(fields, 0, "System name", name, name);
         addSystemField(fields, 1, "Description", description, descriptionScroll);
         header.add(fields, BorderLayout.CENTER);
+        header.setMinimumSize(new Dimension(header.getMinimumSize().width, header.getPreferredSize().height));
         return header;
     }
 
