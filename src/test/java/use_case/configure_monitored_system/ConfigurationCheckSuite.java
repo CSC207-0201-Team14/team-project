@@ -5,8 +5,8 @@ import app.DemoConfigurationChecks;
 import data_access.configuration.JsonConfigurationFormatChecks;
 import data_access.configuration.JsonConfigurationRepositoryChecks;
 import entity.ConfigurationDomainChecks;
-import interface_adapter.configuration.ConfigurationControllerChecks;
-import interface_adapter.configuration.ConfigurationPresenterChecks;
+import interface_adapter.configure_monitored_system.ConfigurationControllerChecks;
+import interface_adapter.configure_monitored_system.ConfigurationPresenterChecks;
 import view.ConfigurationEditorChecks;
 
 /** Runs UC1's headless domain, adapter, and integration checks from the repository root. */

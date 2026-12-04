@@ -3,9 +3,9 @@ package view;
 import entity.Dependency;
 import entity.MonitoredSystem;
 import entity.MonitoringTarget;
-import interface_adapter.configuration.ConfigurationController;
-import interface_adapter.configuration.ConfigurationViewModel;
-import use_case.configure_monitored_system.ConfigurationDraft;
+import interface_adapter.configure_monitored_system.ConfigurationController;
+import interface_adapter.configure_monitored_system.ConfigurationDraft;
+import interface_adapter.configure_monitored_system.ConfigurationViewModel;
 import use_case.configure_monitored_system.ConfigurationInput;
 import use_case.configure_monitored_system.ServiceInput;
 
