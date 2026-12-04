@@ -31,10 +31,10 @@ failures, and UC4 performs and verifies recovery.
 | Entities (`entity`) | `MonitoredSystem`, `Service`, `Dependency` | Hold the saved system, its services, and its directed relationships. Enforce rules within that system. |
 | Entities | `MonitoringTarget`, `MonitoringPolicy` | Represent a single check target and its timing and thresholds. |
 | Use case (`use_case.configure_monitored_system`) | `ConfigurationInteractor`, `ConfigurationInputBoundary`, `ConfigurationOutputBoundary` | Coordinate load and save, validate the draft, and report results or errors. |
-| Use-case data | `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
+| Use-case data | `ConfigurationDraft`, `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
 | Use-case repository port | `ConfigurationRepository`, `ConfigurationStoreException` | Define how callers list, look up and replace saved configurations and how failures are reported. |
 | Interface adapters (`interface_adapter.configuration`) | `ConfigurationController`, `ConfigurationPresenter`, `ConfigurationViewModel` | Dispatch configuration requests to the worker and publish saved systems or errors to observers on Swing's Event Dispatch Thread (EDT). |
-| Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form and unsaved draft, show the lists and dialogs, and style the editor. |
+| Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form, show the draft lists and dialogs, and style the editor. |
 | Data access (`data_access.configuration`) | `JsonConfigurationRepository` | Convert systems to and from JSON, write replacements, and handle unreadable files. |
 | Shared read adapter | `ConfigurationReader`, `ConfigurationSnapshot`, `ConfigurationRepositoryReader` | Let investigation and recovery read the saved configuration through their shared read interface. |
 | Composition root (`app`) | `Sentinel` | Construct the concrete components, connect the tabs, and manage the workers. |
@@ -278,9 +278,13 @@ runs on the EDT.
 
 ### Editing the draft
 
-`ConfigurationView` holds the last saved version and separate editable fields and lists. Selecting a
-different system, creating a new draft, reloading, or closing the window can discard an unsaved draft.
+`ConfigurationView` holds the last saved version and the editable name and description fields.
+`ConfigurationDraft` holds the editable service map and removes all dependencies connected to a
+deleted service. The view delegates the removal and redraws the map. Selecting a different system,
+creating a new draft, reloading, or closing the window can discard an unsaved draft.
 The view asks before it discards changes. If the developer declines, it keeps the existing draft.
+The panel delegates its dialogs to `ConfigurationDialogs`. The desktop uses `SwingConfigurationDialogs`,
+and the headless checks can record warnings and errors and provide answers to confirmation prompts.
 
 `ServiceEditor` returns an optional `ServiceInput`. Cancelling leaves the draft alone. The add dialog
 uses a new UUID and the edit dialog reuses the current service's UUID. The target label changes with the
@@ -468,6 +472,16 @@ java -Djava.awt.headless=true -cp "target/classes:target/test-classes:target/dep
 
 Use the same classpath with `use_case.configure_monitored_system.ConfigurationInteractorChecks` or
 `data_access.configuration.JsonConfigurationRepositoryChecks` to run the other UC1 checks.
+
+Run all UC1 checks from the repository root with Maven's test classpath.
+
+```sh
+mvn test-compile exec:java "-Dexec.mainClass=use_case.configure_monitored_system.ConfigurationCheckSuite" "-Dexec.classpathScope=test"
+```
+
+The suite includes domain invariants, exact input boundaries, strict JSON import and repair,
+worker and UI dispatch ordering, editor interactions, and the demo configuration. The
+[README test table](../README.md#run-the-checks) lists the individual entry points.
 
 ### Walk through it in Sentinel
 
