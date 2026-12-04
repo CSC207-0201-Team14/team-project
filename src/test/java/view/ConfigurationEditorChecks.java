@@ -16,6 +16,7 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JPanel;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
@@ -47,6 +48,10 @@ public final class ConfigurationEditorChecks {
             removesASelectedEdgeWithoutDeletingItsServices();
             newDraftSavesWithFreshIdentityAndCleanFields();
             editingMetadataRetainsExactPolicies();
+            validationErrorKeepsTheDraftAvailableForRetry();
+            skippedFilesWarnWhileValidSystemsRemainEditable();
+            decliningDiscardKeepsDirtyDraftAcrossActions();
+            confirmingDiscardReloadsTheSavedMap();
         });
         System.out.println("UC1 configuration editor checks passed");
     }
@@ -166,6 +171,90 @@ public final class ConfigurationEditorChecks {
         check(saved.getDescription().equals("First line\nSecond line"), "Multiline description survives save");
     }
 
+    private static void validationErrorKeepsTheDraftAvailableForRetry() {
+        Fixture fixture = new Fixture();
+        fixture.finishWork();
+        fixture.name.setText("   ");
+        fixture.description.setText("Keep this draft");
+        fixture.button("Save configuration").doClick(0);
+        fixture.finishWork();
+
+        check(fixture.dialogs.errors.equals(List.of("System name must not be blank")),
+                "Invalid input displays the use case's validation message");
+        check(fixture.name.getText().equals("   ") && fixture.description.getText().equals("Keep this draft"),
+                "Validation failure leaves the attempted changes in the editor");
+        check(fixture.repository.findById(fixture.storeId).orElseThrow()
+                        .getDescription().equals("Initial description"),
+                "Validation failure leaves the saved configuration intact");
+
+        check(fixture.button("Save configuration").isEnabled(), "Save is available after a validation error");
+        fixture.name.setText("Corrected Store");
+        fixture.button("Save configuration").doClick(0);
+        fixture.finishWork();
+        check(fixture.repository.findById(fixture.storeId).orElseThrow().getDescription().equals("Keep this draft")
+                        && fixture.dialogs.errors.size() == 1 && fixture.view.confirmClose(),
+                "Correcting the name saves the retained draft and clears the unsaved state");
+    }
+
+    private static void skippedFilesWarnWhileValidSystemsRemainEditable() {
+        Fixture fixture = new Fixture();
+        List<String> skippedFiles = List.of("bad.json", "unreadable.json");
+        fixture.repository.skippedFiles = skippedFiles;
+        fixture.finishWork();
+
+        check(fixture.dialogs.skippedWarnings.equals(List.of(skippedFiles)) && fixture.dialogs.errors.isEmpty(),
+                "A partial load warns with the skipped filenames");
+        check(fixture.picker.getItemCount() == 3 && fixture.name.getText().equals("A Store")
+                        && fixture.button("Save configuration").isEnabled(),
+                "The successfully loaded systems remain available for editing");
+
+        fixture.repository.skippedFiles = List.of();
+        fixture.button("Reload").doClick(0);
+        fixture.finishWork();
+        check(fixture.dialogs.skippedWarnings.size() == 1, "A clean reload does not show a second warning");
+    }
+
+    private static void decliningDiscardKeepsDirtyDraftAcrossActions() {
+        Fixture fixture = new Fixture();
+        fixture.finishWork();
+        fixture.description.setText("Unsaved description");
+
+        fixture.picker.setSelectedIndex(2);
+        fixture.button("New system").doClick(0);
+        fixture.button("Reload").doClick(0);
+        check(!fixture.view.confirmClose(), "Declining discard prevents closing a dirty editor");
+        check(fixture.dialogs.discardPrompts == 4 && fixture.worker.isEmpty(),
+                "Switch, new, reload and close each ask before discarding");
+        check(fixture.picker.getSelectedIndex() == 1 && fixture.name.getText().equals("A Store")
+                        && fixture.description.getText().equals("Unsaved description"),
+                "Declining restores the selection and retains the unsaved fields");
+
+        fixture.dialogs.discardConfirmed = true;
+        fixture.picker.setSelectedIndex(2);
+        check(fixture.name.getText().equals("Z Sandbox") && fixture.description.getText().isEmpty(),
+                "Confirming a switch opens the newly selected system");
+        check(fixture.view.confirmClose() && fixture.dialogs.discardPrompts == 5,
+                "A clean draft can close without another prompt");
+    }
+
+    private static void confirmingDiscardReloadsTheSavedMap() {
+        Fixture fixture = new Fixture();
+        fixture.finishWork();
+        fixture.serviceList.setSelectedIndex(1);
+        fixture.remove("Remove selected service").doClick(0);
+        check(fixture.serviceList.getModel().getSize() == 2 && !fixture.view.confirmClose(),
+                "A service map edit alone marks the draft as unsaved");
+
+        fixture.dialogs.discardConfirmed = true;
+        check(fixture.view.confirmClose(), "Confirming discard lets the window close");
+        fixture.button("Reload").doClick(0);
+        fixture.finishWork();
+        check(fixture.serviceList.getModel().getSize() == 3 && fixture.dependencyList.getModel().getSize() == 3,
+                "Confirming reload discards the unsaved removal and restores the saved map");
+        check(fixture.view.confirmClose() && fixture.dialogs.discardPrompts == 3,
+                "The reloaded draft is clean");
+    }
+
     private static final class Fixture {
         private final UUID storeId = UUID.randomUUID();
         private final UUID sandboxId = UUID.randomUUID();
@@ -175,7 +264,8 @@ public final class ConfigurationEditorChecks {
         private final Queue<Runnable> worker = new ArrayDeque<>();
         private final MemoryRepository repository = new MemoryRepository();
         private final ConfigurationViewModel model = new ConfigurationViewModel();
-        private final ConfigurationView view = new ConfigurationView(model);
+        private final RecordingDialogs dialogs = new RecordingDialogs();
+        private final ConfigurationView view = new ConfigurationView(model, dialogs);
         private final JTextField name = (JTextField) labelled("System name");
         private final JTextArea description = (JTextArea) labelled("Description");
         private final JComboBox<?> picker = (JComboBox<?>) labelled("Monitored system");
@@ -231,15 +321,44 @@ public final class ConfigurationEditorChecks {
         return null;
     }
 
+    private static final class RecordingDialogs implements ConfigurationDialogs {
+        private final List<String> errors = new ArrayList<>();
+        private final List<List<String>> skippedWarnings = new ArrayList<>();
+        private int discardPrompts;
+        private boolean discardConfirmed;
+
+        @Override
+        public void showError(Component parent, String message) {
+            errors.add(message);
+        }
+
+        @Override
+        public void showSkippedFiles(Component parent, List<String> filenames) {
+            skippedWarnings.add(List.copyOf(filenames));
+        }
+
+        @Override
+        public boolean confirmDiscard(Component parent) {
+            discardPrompts++;
+            return discardConfirmed;
+        }
+
+        @Override
+        public boolean confirmDependency(Component parent, JPanel form) {
+            throw new AssertionError("Unexpected add-dependency dialog");
+        }
+    }
+
     private static final class MemoryRepository implements ConfigurationRepository {
         private final Map<UUID, MonitoredSystem> systems = new LinkedHashMap<>();
+        private List<String> skippedFiles = List.of();
 
         @Override
         public ConfigurationLoadResult findAll() {
             List<MonitoredSystem> sorted = new ArrayList<>(systems.values());
             sorted.sort(Comparator.comparing(MonitoredSystem::getName, String.CASE_INSENSITIVE_ORDER)
                     .thenComparing(MonitoredSystem::getId));
-            return new ConfigurationLoadResult(sorted, List.of());
+            return new ConfigurationLoadResult(sorted, skippedFiles);
         }
 
         @Override

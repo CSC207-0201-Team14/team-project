@@ -18,7 +18,6 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JList;
-import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
@@ -64,6 +63,7 @@ public final class ConfigurationView extends JPanel {
     private final JButton save = SentinelStyle.primaryButton("Save configuration");
 
     private final List<MonitoredSystem> systems = new ArrayList<>();
+    private final ConfigurationDialogs dialogs;
     private ConfigurationDraft draft;
     private MonitoredSystem original;
     private UUID systemId;
@@ -71,8 +71,13 @@ public final class ConfigurationView extends JPanel {
     private boolean busy;
 
     public ConfigurationView(ConfigurationViewModel model) {
+        this(model, new SwingConfigurationDialogs());
+    }
+
+    ConfigurationView(ConfigurationViewModel model, ConfigurationDialogs dialogs) {
         super(new BorderLayout());
         Objects.requireNonNull(model, "model");
+        this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
         JPanel content = new JPanel(new BorderLayout(8, 10));
         content.setBorder(BorderFactory.createEmptyBorder(12, 12, 12, 12));
         add(content, BorderLayout.CENTER);
@@ -171,12 +176,7 @@ public final class ConfigurationView extends JPanel {
         }
 
         setBusy(false, "Some configurations could not be loaded");
-        JTextArea files = new JTextArea(String.join("\n", skippedFiles), Math.min(skippedFiles.size(), 8), 42);
-        files.setEditable(false);
-        files.setCaretPosition(0);
-        JOptionPane.showMessageDialog(this,
-                new Object[]{"These configuration files were skipped:", new JScrollPane(files)},
-                "Configuration warning", JOptionPane.WARNING_MESSAGE);
+        dialogs.showSkippedFiles(this, skippedFiles);
     }
 
     private void showSaved(MonitoredSystem system) {
@@ -191,7 +191,7 @@ public final class ConfigurationView extends JPanel {
 
     private void showError(String message) {
         setBusy(false, "Configuration error");
-        JOptionPane.showMessageDialog(this, message, "Configuration error", JOptionPane.ERROR_MESSAGE);
+        dialogs.showError(this, message);
     }
 
     private void requestLoad(ConfigurationController controller) {
@@ -400,8 +400,7 @@ public final class ConfigurationView extends JPanel {
         String savedName = original == null ? "" : original.getName();
         String savedDescription = original == null ? "" : original.getDescription();
         boolean dirty = draft.isChanged() || !name.getText().equals(savedName) || !description.getText().equals(savedDescription);
-        return !dirty || JOptionPane.showConfirmDialog(this, "Discard unsaved changes?", "Unsaved changes",
-                JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
+        return !dirty || dialogs.confirmDiscard(this);
     }
 
     private void editService(int index) {
@@ -434,8 +433,7 @@ public final class ConfigurationView extends JPanel {
         JPanel form = new JPanel(new GridLayout(0, 2, 8, 6));
         ServiceEditor.addField(form, "Service", dependent);
         ServiceEditor.addField(form, "Depends on", required);
-        if (JOptionPane.showConfirmDialog(this, form, "Add dependency", JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) {
+        if (!dialogs.confirmDependency(this, form)) {
             return;
         }
         UUID from = services.get(dependent.getSelectedIndex()).getId();

@@ -283,6 +283,8 @@ runs on the EDT.
 deleted service. The view delegates the removal and redraws the map. Selecting a different system,
 creating a new draft, reloading, or closing the window can discard an unsaved draft.
 The view asks before it discards changes. If the developer declines, it keeps the existing draft.
+The panel delegates its dialogs to `ConfigurationDialogs`. The desktop uses `SwingConfigurationDialogs`,
+and the headless checks can record warnings and errors and provide answers to confirmation prompts.
 
 `ServiceEditor` returns an optional `ServiceInput`. Cancelling leaves the draft alone. The add dialog
 uses a new UUID and the edit dialog reuses the current service's UUID. The target label changes with the
