@@ -2,11 +2,10 @@ package view;
 
 import entity.Dependency;
 import entity.MonitoredSystem;
-import entity.MonitoringPolicy;
 import entity.MonitoringTarget;
-import entity.Service;
 import interface_adapter.configuration.ConfigurationController;
 import interface_adapter.configuration.ConfigurationViewModel;
+import use_case.configure_monitored_system.ConfigurationDraft;
 import use_case.configure_monitored_system.ConfigurationInput;
 import use_case.configure_monitored_system.ServiceInput;
 
@@ -36,9 +35,6 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.GridLayout;
 import java.beans.PropertyChangeEvent;
-import java.math.BigDecimal;
-import java.net.URI;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -68,12 +64,10 @@ public final class ConfigurationView extends JPanel {
     private final JButton save = SentinelStyle.primaryButton("Save configuration");
 
     private final List<MonitoredSystem> systems = new ArrayList<>();
-    private final List<ServiceInput> services = new ArrayList<>();
-    private final List<Dependency> dependencies = new ArrayList<>();
+    private ConfigurationDraft draft;
     private MonitoredSystem original;
     private UUID systemId;
     private boolean updatingSelection;
-    private boolean mapChanged;
     private boolean busy;
 
     public ConfigurationView(ConfigurationViewModel model) {
@@ -136,14 +130,14 @@ public final class ConfigurationView extends JPanel {
         removeService.addActionListener(event -> removeService());
         addDependency.addActionListener(event -> addDependency());
         removeDependency.addActionListener(event -> {
-            dependencies.remove(dependencyList.getSelectedIndex());
+            draft.removeDependency(dependencyList.getSelectedIndex());
             updateMap();
         });
         save.addActionListener(event -> {
-            ConfigurationInput draft = new ConfigurationInput(systemId, name.getText(), description.getText(),
-                    services, dependencies);
+            ConfigurationInput input = new ConfigurationInput(systemId, name.getText(), description.getText(),
+                    draft.getServices(), draft.getDependencies());
             setBusy(true, "Saving configuration…");
-            controller.save(draft);
+            controller.save(input);
         });
         requestLoad(controller);
     }
@@ -394,48 +388,41 @@ public final class ConfigurationView extends JPanel {
         systemId = system == null ? UUID.randomUUID() : system.getId();
         name.setText(system == null ? "" : system.getName());
         description.setText(system == null ? "" : system.getDescription());
-        services.clear();
-        dependencies.clear();
-        if (system != null) {
-            system.getServices().stream().map(ConfigurationView::toInput).forEach(services::add);
-            dependencies.addAll(system.getDependencies());
-        }
+        draft = new ConfigurationDraft(system);
         if (savedSystems.getItemCount() == 0) {
             refreshPicker();
         }
         syncSelection();
         renderMap();
-        mapChanged = false;
     }
 
     private boolean confirmDiscard() {
         String savedName = original == null ? "" : original.getName();
         String savedDescription = original == null ? "" : original.getDescription();
-        boolean dirty = mapChanged || !name.getText().equals(savedName) || !description.getText().equals(savedDescription);
+        boolean dirty = draft.isChanged() || !name.getText().equals(savedName) || !description.getText().equals(savedDescription);
         return !dirty || JOptionPane.showConfirmDialog(this, "Discard unsaved changes?", "Unsaved changes",
                 JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION;
     }
 
     private void editService(int index) {
-        ServiceEditor.edit(this, index < 0 ? null : services.get(index)).ifPresent(service -> {
+        ServiceEditor.edit(this, index < 0 ? null : draft.getServices().get(index)).ifPresent(service -> {
             if (index < 0) {
-                services.add(service);
+                draft.addService(service);
             } else {
-                services.set(index, service);
+                draft.replaceService(index, service);
             }
             updateMap();
-            serviceList.setSelectedIndex(index < 0 ? services.size() - 1 : index);
+            serviceList.setSelectedIndex(index < 0 ? draft.getServices().size() - 1 : index);
         });
     }
 
     private void removeService() {
-        UUID removed = services.remove(serviceList.getSelectedIndex()).getId();
-        dependencies.removeIf(edge -> edge.getDependentServiceId().equals(removed)
-                || edge.getRequiredServiceId().equals(removed));
+        draft.removeService(serviceList.getSelectedIndex());
         updateMap();
     }
 
     private void addDependency() {
+        List<ServiceInput> services = draft.getServices();
         String[] choices = new String[services.size()];
         for (int index = 0; index < services.size(); index++) {
             ServiceInput service = services.get(index);
@@ -454,7 +441,7 @@ public final class ConfigurationView extends JPanel {
         UUID from = services.get(dependent.getSelectedIndex()).getId();
         UUID to = services.get(required.getSelectedIndex()).getId();
         try {
-            dependencies.add(new Dependency(UUID.randomUUID(), from, to));
+            draft.addDependency(new Dependency(UUID.randomUUID(), from, to));
             updateMap();
         } catch (IllegalArgumentException exception) {
             showError(exception.getMessage());
@@ -462,7 +449,6 @@ public final class ConfigurationView extends JPanel {
     }
 
     private void updateMap() {
-        mapChanged = true;
         renderMap();
         status.setText("Unsaved changes");
     }
@@ -470,13 +456,13 @@ public final class ConfigurationView extends JPanel {
     private void renderMap() {
         Map<UUID, String> names = new HashMap<>();
         serviceRows.clear();
-        for (ServiceInput service : services) {
+        for (ServiceInput service : draft.getServices()) {
             String serviceName = displayName(service);
             names.put(service.getId(), serviceName);
             serviceRows.addElement(service);
         }
         dependencyLabels.clear();
-        for (Dependency edge : dependencies) {
+        for (Dependency edge : draft.getDependencies()) {
             dependencyLabels.addElement(names.get(edge.getDependentServiceId()) + " depends on "
                     + names.get(edge.getRequiredServiceId()));
         }
@@ -497,25 +483,11 @@ public final class ConfigurationView extends JPanel {
         boolean serviceSelected = !busy && serviceList.getSelectedIndex() >= 0;
         editService.setEnabled(serviceSelected);
         removeService.setEnabled(serviceSelected);
-        addDependency.setEnabled(!busy && services.size() >= 2);
+        addDependency.setEnabled(!busy && draft.getServices().size() >= 2);
         removeDependency.setEnabled(!busy && dependencyList.getSelectedIndex() >= 0);
     }
 
     private static String displayName(ServiceInput service) {
         return service.getName().isBlank() ? "(Unnamed service)" : service.getName();
-    }
-
-    private static ServiceInput toInput(Service service) {
-        MonitoringTarget target = service.getMonitoringTarget();
-        MonitoringPolicy policy = service.getMonitoringPolicy();
-        return new ServiceInput(service.getId(), service.getName(), target.getMethod(),
-                target.getEndpoint().map(URI::toString).orElseGet(() -> target.getContainerId().orElseThrow()),
-                milliseconds(policy.getCheckInterval()), milliseconds(policy.getTimeout()),
-                Integer.toString(policy.getFailureThreshold()), Integer.toString(policy.getRecoveryThreshold()));
-    }
-
-    private static String milliseconds(Duration duration) {
-        return BigDecimal.valueOf(duration.getSeconds()).movePointRight(3)
-                .add(BigDecimal.valueOf(duration.getNano(), 6)).stripTrailingZeros().toPlainString();
     }
 }

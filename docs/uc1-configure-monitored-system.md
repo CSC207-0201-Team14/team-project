@@ -31,10 +31,10 @@ failures, and UC4 performs and verifies recovery.
 | Entities (`entity`) | `MonitoredSystem`, `Service`, `Dependency` | Hold the saved system, its services, and its directed relationships. Enforce rules within that system. |
 | Entities | `MonitoringTarget`, `MonitoringPolicy` | Represent a single check target and its timing and thresholds. |
 | Use case (`use_case.configure_monitored_system`) | `ConfigurationInteractor`, `ConfigurationInputBoundary`, `ConfigurationOutputBoundary` | Coordinate load and save, validate the draft, and report results or errors. |
-| Use-case data | `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
+| Use-case data | `ConfigurationDraft`, `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
 | Use-case repository port | `ConfigurationRepository`, `ConfigurationStoreException` | Define how callers list, look up and replace saved configurations and how failures are reported. |
 | Interface adapters (`interface_adapter.configuration`) | `ConfigurationController`, `ConfigurationPresenter`, `ConfigurationViewModel` | Dispatch configuration requests to the worker and publish saved systems or errors to observers on Swing's Event Dispatch Thread (EDT). |
-| Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form and unsaved draft, show the lists and dialogs, and style the editor. |
+| Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form, show the draft lists and dialogs, and style the editor. |
 | Data access (`data_access.configuration`) | `JsonConfigurationRepository` | Convert systems to and from JSON, write replacements, and handle unreadable files. |
 | Shared read adapter | `ConfigurationReader`, `ConfigurationSnapshot`, `ConfigurationRepositoryReader` | Let investigation and recovery read the saved configuration through their shared read interface. |
 | Composition root (`app`) | `Sentinel` | Construct the concrete components, connect the tabs, and manage the workers. |
@@ -278,8 +278,10 @@ runs on the EDT.
 
 ### Editing the draft
 
-`ConfigurationView` holds the last saved version and separate editable fields and lists. Selecting a
-different system, creating a new draft, reloading, or closing the window can discard an unsaved draft.
+`ConfigurationView` holds the last saved version and the editable name and description fields.
+`ConfigurationDraft` holds the editable service map and removes all dependencies connected to a
+deleted service. The view delegates the removal and redraws the map. Selecting a different system,
+creating a new draft, reloading, or closing the window can discard an unsaved draft.
 The view asks before it discards changes. If the developer declines, it keeps the existing draft.
 
 `ServiceEditor` returns an optional `ServiceInput`. Cancelling leaves the draft alone. The add dialog
