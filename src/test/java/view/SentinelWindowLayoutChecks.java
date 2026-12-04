@@ -141,6 +141,12 @@ public final class SentinelWindowLayoutChecks {
             }
             tabs.setSelectedIndex(1);
             window.validate();
+            var monitor = (MonitoringView) tabs.getSelectedComponent();
+            JButton startAll = children(monitor, JButton.class).stream()
+                    .filter(button -> "Start all".equals(button.getText())).findFirst().orElseThrow();
+            check(startAll.getWidth() >= startAll.getPreferredSize().width
+                            && startAll.getVisibleRect().contains(0, 0, startAll.getWidth(), startAll.getHeight()),
+                    "The Start all label and button fit at the minimum window size");
         }
 
         void checkNewestAndAppendAnother() {

@@ -6,6 +6,7 @@ import entity.Service;
 import interface_adapter.monitor_service_health.MonitoringController;
 import interface_adapter.monitor_service_health.MonitoringViewModel;
 import interface_adapter.monitor_service_health.MonitoringViewModel.HistoryFilter;
+import use_case.monitor_service_health.MonitoringStartResult;
 import view.SentinelStyle;
 
 import javax.swing.BoxLayout;
@@ -42,6 +43,7 @@ public final class MonitoringView extends JPanel {
     private final JComboBox<Service> servicePicker = new JComboBox<>();
     private final JButton checkButton = SentinelStyle.secondaryButton("Check once");
     private final JButton startButton = SentinelStyle.primaryButton("Start");
+    private final JButton startAllButton = SentinelStyle.secondaryButton("Start all");
     private final JButton stopButton = SentinelStyle.secondaryButton("Stop");
     private final JButton stopAllButton = SentinelStyle.secondaryButton("Stop all");
     private final JLabel statusLabel = new JLabel("No service selected");
@@ -100,6 +102,18 @@ public final class MonitoringView extends JPanel {
                 refresh();
             }
         });
+        startAllButton.setToolTipText("Start monitoring every saved service in the selected system.");
+        startAllButton.addActionListener(event -> {
+            MonitoredSystem system = selectedSystem();
+            if (system != null) {
+                MonitoringStartResult result = controller.startAll(system.getServices());
+                showNotice(result.getStartedServices().size() + " started, "
+                        + result.getAlreadyRunningCount() + " already running, "
+                        + result.getFailedCount() + " failed to start.",
+                        result.getFailedCount() > 0 ? SentinelStyle.WARNING : SentinelStyle.MUTED);
+                refresh();
+            }
+        });
         stopButton.addActionListener(event -> {
             Service selected = selectedService();
             if (selected != null) {
@@ -107,6 +121,7 @@ public final class MonitoringView extends JPanel {
                 refresh();
             }
         });
+        stopAllButton.setToolTipText("Stop monitoring services in every system.");
         stopAllButton.addActionListener(event -> {
             controller.stopAll();
             refresh();
@@ -127,6 +142,7 @@ public final class MonitoringView extends JPanel {
         JPanel actions = SentinelStyle.surface(new FlowLayout(FlowLayout.LEADING, 6, 0));
         actions.add(checkButton);
         actions.add(startButton);
+        actions.add(startAllButton);
         actions.add(stopButton);
         actions.add(stopAllButton);
 
@@ -143,7 +159,6 @@ public final class MonitoringView extends JPanel {
         JPanel messages = SentinelStyle.surface(new BorderLayout());
         messages.setLayout(new BoxLayout(messages, BoxLayout.Y_AXIS));
         targetLabel.setForeground(SentinelStyle.MUTED);
-        noticeLabel.setForeground(SentinelStyle.WARNING);
         errorLabel.setForeground(SentinelStyle.ERROR);
         messages.add(targetLabel);
         messages.add(noticeLabel);
@@ -189,7 +204,7 @@ public final class MonitoringView extends JPanel {
 
     /** Updates the complete saved roster on the EDT, preserving the selection by ID. */
     public void showSystems(List<MonitoredSystem> configured) {
-        MonitoredSystem previousSystem = (MonitoredSystem) systemPicker.getSelectedItem();
+        MonitoredSystem previousSystem = selectedSystem();
         Service previousService = selectedService();
         UUID systemId = previousSystem == null ? null : previousSystem.getId();
         UUID serviceId = previousService == null ? null : previousService.getId();
@@ -197,9 +212,8 @@ public final class MonitoringView extends JPanel {
         int stopped = controller.reconcileServices(systems.stream()
                 .flatMap(system -> system.getServices().stream()).collect(Collectors.toList()));
         if (stopped > 0) {
-            noticeLabel.setVisible(true);
-            noticeLabel.setText("Configuration changed: stopped " + stopped
-                    + " monitoring session(s). Select a service and Start again.");
+            showNotice("Configuration changed. Stopped " + stopped + (stopped == 1 ? " session." : " sessions.")
+                    + " Use Start or Start all to resume.", SentinelStyle.WARNING);
         }
         updatingPickers = true;
         try {
@@ -232,7 +246,7 @@ public final class MonitoringView extends JPanel {
         updatingPickers = true;
         try {
             servicePicker.removeAllItems();
-            MonitoredSystem system = (MonitoredSystem) systemPicker.getSelectedItem();
+            MonitoredSystem system = selectedSystem();
             if (system != null) {
                 for (Service service : system.getServices()) {
                     servicePicker.addItem(service);
@@ -248,6 +262,16 @@ public final class MonitoringView extends JPanel {
             updatingPickers = false;
         }
         selectService();
+    }
+
+    private void showNotice(String text, Color color) {
+        noticeLabel.setForeground(color);
+        noticeLabel.setText(text);
+        noticeLabel.setVisible(true);
+    }
+
+    private MonitoredSystem selectedSystem() {
+        return (MonitoredSystem) systemPicker.getSelectedItem();
     }
 
     private Service selectedService() {
@@ -290,6 +314,9 @@ public final class MonitoringView extends JPanel {
         boolean running = service != null && controller.isMonitoring(service.getId());
         checkButton.setEnabled(service != null && !running);
         startButton.setEnabled(service != null && !running);
+        MonitoredSystem currentSystem = selectedSystem();
+        startAllButton.setEnabled(currentSystem != null && currentSystem.getServices().stream()
+                .anyMatch(candidate -> !controller.isMonitoring(candidate.getId())));
         stopButton.setEnabled(running);
         stopAllButton.setEnabled(systems.stream().flatMap(system -> system.getServices().stream())
                 .anyMatch(candidate -> controller.isMonitoring(candidate.getId())));

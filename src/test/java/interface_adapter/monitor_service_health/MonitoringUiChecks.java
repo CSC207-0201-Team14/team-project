@@ -8,6 +8,7 @@ import entity.MonitoringTarget;
 import entity.Service;
 import entity.ServiceHealth;
 import use_case.monitor_service_health.MonitoringSessionInputBoundary;
+import use_case.monitor_service_health.MonitoringSessionInteractor;
 import use_case.monitor_service_health.MonitoringStartResult;
 import view.monitor_service_health.MonitoringView;
 
@@ -45,6 +46,7 @@ public final class MonitoringUiChecks {
             updatesTheSavedRoster();
             rendersHistoryAndControlsForTheSelectedService();
             filtersOutcomesWithoutChangingServiceHistory();
+            startsOnlyTheSelectedSystemAndReconcilesItsEdits();
         });
         presenterDeliversOnEdt();
         System.out.println("MonitoringUiChecks passed");
@@ -205,6 +207,76 @@ public final class MonitoringUiChecks {
             }
         }
         throw new AssertionError("Missing history filter " + label);
+    }
+
+    private static void startsOnlyTheSelectedSystemAndReconcilesItsEdits() {
+        MonitoringViewModel model = new MonitoringViewModel();
+        MonitoringPresenter presenter = new MonitoringPresenter(model, Runnable::run);
+        List<Duration> scheduled = new ArrayList<>();
+        List<Duration> cancelled = new ArrayList<>();
+        MonitoringSessionInputBoundary sessions = new MonitoringSessionInteractor(service -> { }, (check, interval) -> {
+            scheduled.add(interval);
+            if (interval.equals(Duration.ofSeconds(3))) {
+                throw new IllegalStateException("Test rejection");
+            }
+            return () -> cancelled.add(interval);
+        }, presenter);
+        MonitoringController controller = new MonitoringController(service -> { }, sessions, presenter);
+        MonitoringView view = new MonitoringView(controller, model);
+        JButton startAll = component(view, JButton.class, button -> button.getText().equals("Start all"));
+        JButton stopAll = component(view, JButton.class, button -> button.getText().equals("Stop all"));
+        JComboBox<?> systems = component(view, JComboBox.class, picker -> "monitorSystem".equals(picker.getName()));
+        require(!startAll.isEnabled(), "No selected system means there is nothing to start");
+        require(stopAll.getToolTipText().contains("every system"), "Stop all states its broader scope");
+
+        UUID firstId = UUID.randomUUID();
+        UUID secondId = UUID.randomUUID();
+        UUID emptyId = UUID.randomUUID();
+        Service running = batchService(firstId, "Already running", 2);
+        Service rejected = batchService(firstId, "Rejected", 3);
+        Service next = batchService(firstId, "Next", 4);
+        Service elsewhere = batchService(secondId, "Outside system", 5);
+        MonitoredSystem first = new MonitoredSystem(firstId, "First", "", List.of(running, rejected, next), List.of());
+        MonitoredSystem second = new MonitoredSystem(secondId, "Second", "", List.of(elsewhere), List.of());
+        view.showSystems(List.of(first, second, new MonitoredSystem(emptyId, "Empty", "", List.of(), List.of())));
+        systems.setSelectedIndex(2);
+        require(!startAll.isEnabled(), "A selected system with no services cannot be started");
+        systems.setSelectedIndex(0);
+
+        controller.startMonitoring(running);
+        require(startAll.isEnabled(), "Start all remains available when the selected service is already running");
+        startAll.doClick(0);
+        require(sessions.isMonitoring(running.getId()) && sessions.isMonitoring(next.getId())
+                        && !sessions.isMonitoring(rejected.getId()) && !sessions.isMonitoring(elsewhere.getId()),
+                "The action starts the remaining services in the selected system after a failure");
+        require(scheduled.equals(List.of(Duration.ofSeconds(2), Duration.ofSeconds(3), Duration.ofSeconds(4))),
+                "Already running services and services in other systems receive no additional schedule");
+        require(component(view, JLabel.class, label ->
+                label.getText().equals("1 started, 1 already running, 1 failed to start.")) != null,
+                "The outcome reports successful, skipped and failed counts");
+        require(startAll.isEnabled(), "A failed start can be retried");
+
+        systems.setSelectedIndex(1);
+        startAll.doClick(0);
+        require(sessions.isMonitoring(elsewhere.getId()) && !startAll.isEnabled(),
+                "Start all uses the current picker and disables when its whole system is running");
+
+        Service edited = new Service(next.getId(), firstId, next.getName(), next.getMonitoringTarget(),
+                new MonitoringPolicy(Duration.ofSeconds(6), Duration.ofSeconds(1), 2, 2));
+        view.showSavedSystem(new MonitoredSystem(firstId, "First", "", List.of(running, rejected, edited), List.of()));
+        require(!sessions.isMonitoring(edited.getId()) && sessions.isMonitoring(running.getId())
+                        && sessions.isMonitoring(elsewhere.getId()) && cancelled.equals(List.of(Duration.ofSeconds(4))),
+                "Changing a batch-started service stops only its obsolete schedule");
+        require(((MonitoredSystem) systems.getSelectedItem()).getId().equals(secondId) && !startAll.isEnabled(),
+                "Saving another system keeps the current picker and its correct button state");
+        stopAll.doClick(0);
+        require(!sessions.isMonitoring(running.getId()) && !sessions.isMonitoring(elsewhere.getId()),
+                "Stop all still stops active services across systems");
+    }
+
+    private static Service batchService(UUID system, String name, long interval) {
+        return new Service(UUID.randomUUID(), system, name, MonitoringTarget.docker(name),
+                new MonitoringPolicy(Duration.ofSeconds(interval), Duration.ofSeconds(1), 2, 2));
     }
 
     private static void presenterUsesInjectedExecutor() {
