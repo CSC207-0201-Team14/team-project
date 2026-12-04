@@ -10,7 +10,7 @@ import interface_adapter.recover_service.RecoveryPresenter;
 import use_case.recover_service.ContainerState;
 import use_case.recover_service.RecoveryDecision;
 import use_case.recover_service.RecoveryOperation;
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import use_case.recover_service.ServiceVerification;
 import use_case.recover_service.RecoveryInputBoundary;
 import use_case.recover_service.RecoveryRequest;
@@ -49,12 +49,12 @@ public final class RecoveryUiChecks {
         });
 
         UUID serviceId = UUID.randomUUID();
-        RecoveryPreview preview = new RecoveryPreview(new RecoveryAction(actionId, incidentId, serviceId,
+        RecoveryProposal proposal = new RecoveryProposal(new RecoveryAction(actionId, incidentId, serviceId,
                 RecoveryAction.ActionType.RECOVER_DOCKER_CONTAINER, "Recover DB"), "DB", "db",
                 new ContainerState(ContainerState.Status.EXITED, false, "canonical-id"),
                 new ServiceVerification(serviceId, "DB", ServiceHealth.unobserved(serviceId), 0, 2, "Awaiting checks"),
                 RecoveryDecision.perform(RecoveryOperation.START, "Container has stopped"), List.of());
-        presenter.presentPreview(preview);
+        presenter.presentPreview(proposal);
         pending.work.complete(null);
         SwingUtilities.invokeAndWait(() -> {
             RecoveryPanel recovery = panel.get();
@@ -70,7 +70,7 @@ public final class RecoveryUiChecks {
             button(recovery, "Preview").doClick();
             recovery.showDetails(details(incidentId, List.of(new RecoveryChoice(UUID.randomUUID(), "Recover API"))));
         });
-        presenter.presentPreview(preview);
+        presenter.presentPreview(proposal);
         pending.work.complete(null);
         SwingUtilities.invokeAndWait(() -> {
             require(!button(panel.get(), "Confirm operation").isEnabled(),
@@ -89,7 +89,7 @@ public final class RecoveryUiChecks {
             require(deliveredOnEdt.get(), "The view model publishes on the EDT");
             require(recoveryModel.text().contains("click Check recovery progress"),
                     "Pending verification points to the progress button");
-            require(recoveryModel.text().contains("Service Database") && recoveryModel.preview() == null,
+            require(recoveryModel.text().contains("Service Database") && recoveryModel.proposal() == null,
                     "Verification names the service and clears the previous preview");
         });
 

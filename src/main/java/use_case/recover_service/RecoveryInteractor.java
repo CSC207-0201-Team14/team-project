@@ -54,7 +54,7 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
     private final Executor incidentWorker;
     private final Executor dockerWorker;
     private final Set<UUID> executing = new HashSet<>();
-    private RecoveryPreview pendingPreview;
+    private RecoveryProposal pendingPreview;
 
     public RecoveryInteractor(IncidentRepository incidents, ConfigurationReader configurations,
                               VerifiedRecoveryRecommendations recommendations, ContainerStateReader containerStates,
@@ -118,7 +118,7 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
             output.presentError("Recovery is already running for this incident.");
             return done();
         }
-        RecoveryPreview confirmed = pendingPreview;
+        RecoveryProposal confirmed = pendingPreview;
         pendingPreview = null;
         Optional<Target> found = findTarget(incidentId, request.getActionId());
         if (found.isEmpty()) {
@@ -226,13 +226,13 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
             output.presentManualSteps(guidance(target.incident, "Docker did not report a container identity."));
             return;
         }
-        RecoveryPreview preview = new RecoveryPreview(target.action, target.service.getName(), target.containerId,
+        RecoveryProposal preview = new RecoveryProposal(target.action, target.service.getName(), target.containerId,
                 state, targetHealth, decision, manualSteps(target.incident));
         pendingPreview = preview;
         output.presentPreview(preview);
     }
 
-    private static boolean matches(RecoveryPreview approved, Target target, ContainerState state,
+    private static boolean matches(RecoveryProposal approved, Target target, ContainerState state,
                                    RecoveryOperation operation) {
         return approved.getAction().getTargetServiceId().equals(target.service.getId())
                 && approved.getContainerId().equals(target.containerId)
@@ -428,10 +428,10 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
     }
 
     private static RecoveryAttempt.Outcome outcomeOf(Throwable exception, RecoveryAttempt.Outcome unexpected) {
-        if (!(exception instanceof ContainerAccessException)) {
+        if (!(exception instanceof ContainerOperationException)) {
             return unexpected;
         }
-        switch (((ContainerAccessException) exception).getKind()) {
+        switch (((ContainerOperationException) exception).getKind()) {
             case UNKNOWN_OUTCOME:
                 return RecoveryAttempt.Outcome.UNKNOWN;
             case PERMISSION_DENIED:

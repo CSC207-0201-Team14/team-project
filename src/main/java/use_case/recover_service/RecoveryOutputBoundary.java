@@ -4,7 +4,7 @@ import entity.IncidentRecoveryRecord;
 
 /** Presenters marshal Swing updates onto the EDT. */
 public interface RecoveryOutputBoundary {
-    void presentPreview(RecoveryPreview preview);
+    void presentPreview(RecoveryProposal preview);
 
     void presentAttempt(RecoveryAttemptResult result);
 

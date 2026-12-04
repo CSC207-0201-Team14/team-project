@@ -4,7 +4,7 @@ package use_case.recover_service;
 public interface ContainerStateReader {
     /**
      * Returns the current state, or ContainerState.missing() when the container does not exist.
-     * Access failures throw ContainerAccessException.
+     * Access failures throw ContainerOperationException.
      */
     ContainerState inspect(String containerId);
 }

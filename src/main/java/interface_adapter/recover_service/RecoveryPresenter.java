@@ -4,7 +4,7 @@ import entity.IncidentRecoveryRecord;
 import use_case.recover_service.ManualRecoveryGuidance;
 import use_case.recover_service.RecoveryAttemptResult;
 import use_case.recover_service.RecoveryOutputBoundary;
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import use_case.recover_service.ResolutionResult;
 import use_case.recover_service.VerificationResult;
 
@@ -19,7 +19,7 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
     }
 
     @Override
-    public void presentPreview(RecoveryPreview current) {
+    public void presentPreview(RecoveryProposal current) {
         model.append(current.getServiceName() + " (" + current.getContainerId() + "): " + current.getState());
         model.append(current.getTargetHealth().getExplanation());
         model.append(current.getDecision().getExplanation());
@@ -28,7 +28,7 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
             String operation = current.getDecision().getOperation().orElseThrow().name().toLowerCase(Locale.ROOT);
             model.append("Click Confirm operation to " + operation + " the container."
                     + " Verification starts automatically when the operation succeeds.");
-            model.setPendingPreview(current);
+            model.setPendingProposal(current);
         }
     }
 

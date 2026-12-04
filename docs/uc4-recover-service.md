@@ -30,7 +30,7 @@ and verification start saved for the selected incident.
 | | `ContainerRecoveryPolicy`, `RecoveryVerifier` | Pure decision logic with no I/O. |
 | | `VerifiedRecoveryRecommendations` | Combines UC2 observation history, the verifier, and UC3's dependency-based recommendations. |
 | | `ContainerStateReader`, `ContainerOperator`, `RecoveryRecordRepository` | Ports UC4 owns, implemented by outer layers. |
-| | `RecoveryRequest`, `RecoveryPreview`, `RecoveryDecision`, `RecoveryAttemptResult`, `ManualRecoveryGuidance`, `ServiceVerification`, `VerificationResult`, `ResolutionResult`, `ContainerState`, `ContainerAccessException`, `RecoveryOperation` | Immutable input and output data. |
+| | `RecoveryRequest`, `RecoveryProposal`, `RecoveryDecision`, `RecoveryAttemptResult`, `ManualRecoveryGuidance`, `ServiceVerification`, `VerificationResult`, `ResolutionResult`, `ContainerState`, `ContainerOperationException`, `RecoveryOperation` | Immutable input and output data. |
 | Used from other use cases | UC3: `IncidentRecoveryRecommendations`, `RecoveryRecommendationProvider` | UC3 reads through the same recommendation query that UC4 uses to validate actions. |
 | | UC2: `ObservationStore`, `ObservationStoreException` | UC4 only reads observation history. |
 | | Shared: `IncidentRepository`, `IncidentDataException` | Incident storage shared with UC3. |
@@ -60,7 +60,7 @@ classDiagram
     }
     class RecoveryOutputBoundary {
         <<interface>>
-        +presentPreview(RecoveryPreview)
+        +presentPreview(RecoveryProposal)
         +presentAttempt(RecoveryAttemptResult)
         +presentManualSteps(ManualRecoveryGuidance)
         +presentVerification(VerificationResult)
@@ -197,9 +197,9 @@ classDiagram
         +isSatisfied() boolean
     }
     class RecoveryRequest {
-        +getPreview() RecoveryPreview
+        +getPreview() RecoveryProposal
     }
-    class RecoveryPreview {
+    class RecoveryProposal {
         +getContainerId() String
         +getState() ContainerState
         +getTargetHealth() ServiceVerification
@@ -238,11 +238,11 @@ classDiagram
     RecoveryVerifier ..> ServiceVerification : creates
     RecoveryVerifier ..> VerificationResult : creates
     VerificationResult *-- "1..*" ServiceVerification
-    RecoveryRequest --> RecoveryPreview
-    RecoveryPreview --> RecoveryAction
-    RecoveryPreview --> ContainerState
-    RecoveryPreview --> ServiceVerification
-    RecoveryPreview --> RecoveryDecision
+    RecoveryRequest --> RecoveryProposal
+    RecoveryProposal --> RecoveryAction
+    RecoveryProposal --> ContainerState
+    RecoveryProposal --> ServiceVerification
+    RecoveryProposal --> RecoveryDecision
     RecoveryAttemptResult --> RecoveryAttempt
     ResolutionResult --> Incident
     ResolutionResult --> VerificationResult
@@ -295,7 +295,7 @@ sequenceDiagram
     Q-->>I: Target health
     I->>P: select(state, targetHealth)
     P-->>I: RecoveryDecision
-    I->>O: presentPreview(RecoveryPreview)
+    I->>O: presentPreview(RecoveryProposal)
     O--)UI: Publish the completed response on the EDT
 ```
 
@@ -340,7 +340,7 @@ sequenceDiagram
         alt No operation applies
             I->>O: presentManualSteps(ManualRecoveryGuidance)
         else Target, canonical identity, or operation differs from approved preview
-            I->>O: presentPreview(RecoveryPreview)
+            I->>O: presentPreview(RecoveryProposal)
             Note over UI,I: Developer must confirm the updated preview
         else Approved preview still matches
             I->>RR: Persist confirmed intent with unknown outcome
@@ -419,7 +419,7 @@ data classes (`RecoveryDecision`, `ServiceVerification`) passed between them.
 
 `DockerRecoveryGateway` is the **Adapter** for `ContainerStateReader` and `ContainerOperator`. It reuses
 the Docker client introduced in PR #13 and translates Engine responses into `ContainerState` and
-`ContainerAccessException`. Separate ports give read-only callers access to inspection without granting
+`ContainerOperationException`. Separate ports give read-only callers access to inspection without granting
 operation capabilities (Interface Segregation). The recovery command uses the canonical Docker ID from inspection.
 
 ### Re-derive everything at execution time

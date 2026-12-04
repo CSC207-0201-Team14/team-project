@@ -1,7 +1,7 @@
 package interface_adapter.recover_service;
 
 import use_case.recover_service.RecoveryInputBoundary;
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import use_case.recover_service.RecoveryRequest;
 
 import java.util.UUID;
@@ -29,8 +29,8 @@ public final class RecoveryController {
         submit(() -> recovery.previewRecovery(incidentId, actionId));
     }
 
-    public void confirm(RecoveryPreview preview) {
-        submit(() -> recovery.executeRecovery(new RecoveryRequest(preview)));
+    public void confirm(RecoveryProposal proposal) {
+        submit(() -> recovery.executeRecovery(new RecoveryRequest(proposal)));
     }
 
     public void beginManualVerification(UUID incidentId) {

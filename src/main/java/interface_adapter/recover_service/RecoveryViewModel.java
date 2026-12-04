@@ -1,6 +1,6 @@
 package interface_adapter.recover_service;
 
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 
@@ -10,9 +10,9 @@ public final class RecoveryViewModel {
 
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
     private final StringBuilder pendingText = new StringBuilder();
-    private RecoveryPreview pendingPreview;
+    private RecoveryProposal pendingProposal;
     private String text = "";
-    private RecoveryPreview preview;
+    private RecoveryProposal proposal;
 
     public void addPropertyChangeListener(PropertyChangeListener listener) {
         changes.addPropertyChangeListener(listener);
@@ -31,18 +31,18 @@ public final class RecoveryViewModel {
         pendingText.append(line);
     }
 
-    void setPendingPreview(RecoveryPreview current) {
-        pendingPreview = current;
+    void setPendingProposal(RecoveryProposal current) {
+        pendingProposal = current;
     }
 
     void publish() {
         text = pendingText.toString();
-        preview = pendingPreview;
+        proposal = pendingProposal;
         pendingText.setLength(0);
-        pendingPreview = null;
+        pendingProposal = null;
         changes.firePropertyChange(RESULT, null, text);
     }
 
     public String text() { return text; }
-    public RecoveryPreview preview() { return preview; }
+    public RecoveryProposal proposal() { return proposal; }
 }

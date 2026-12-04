@@ -3,7 +3,7 @@ package use_case.recover_service;
 import java.util.Objects;
 
 /** Expected container gateway failures, with a message suitable for presentation. */
-public final class ContainerAccessException extends RuntimeException {
+public final class ContainerOperationException extends RuntimeException {
     public enum Kind {
         /** The container engine could not be reached or answered unexpectedly. */
         UNAVAILABLE,
@@ -17,12 +17,12 @@ public final class ContainerAccessException extends RuntimeException {
 
     private final Kind kind;
 
-    public ContainerAccessException(Kind kind, String message) {
+    public ContainerOperationException(Kind kind, String message) {
         super(message);
         this.kind = Objects.requireNonNull(kind, "kind");
     }
 
-    public ContainerAccessException(Kind kind, String message, Throwable cause) {
+    public ContainerOperationException(Kind kind, String message, Throwable cause) {
         super(message, cause);
         this.kind = Objects.requireNonNull(kind, "kind");
     }

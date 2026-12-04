@@ -121,7 +121,7 @@ public final class RecoveryInteractorChecks {
         Fixture f = new Fixture();
         f.containers.state = new ContainerState(ContainerState.Status.EXITED, false);
         f.interactor.previewRecovery(f.incident.getId(), f.dbAction().getId());
-        RecoveryPreview preview = only(f.output.previews);
+        RecoveryProposal preview = only(f.output.previews);
         check(preview.getContainerId().equals("db-container") && preview.getServiceName().equals("DB")
                 && preview.getDecision().getOperation().equals(Optional.of(RecoveryOperation.START))
                 && preview.getState().getStatus() == ContainerState.Status.EXITED,
@@ -130,7 +130,7 @@ public final class RecoveryInteractorChecks {
 
         f.containers.state = new ContainerState(ContainerState.Status.RESTARTING, false);
         f.interactor.previewRecovery(f.incident.getId(), f.dbAction().getId());
-        RecoveryPreview unsuitable = f.output.previews.get(1);
+        RecoveryProposal unsuitable = f.output.previews.get(1);
         check(!unsuitable.getDecision().isSupported() && !unsuitable.getManualSteps().isEmpty(),
                 "An unsuitable state previews the manual steps instead of an operation");
     }
@@ -159,7 +159,7 @@ public final class RecoveryInteractorChecks {
         f.configuration = ConfigurationSnapshot.available(
                 new MonitoredSystem(f.systemId, "Shop", "", List.of(f.api, updated), List.of(f.edge)));
         f.interactor.executeRecovery(original);
-        RecoveryPreview refreshed = f.output.previews.get(1);
+        RecoveryProposal refreshed = f.output.previews.get(1);
         check(refreshed.getContainerId().equals("new-db") && f.containers.operations.isEmpty(),
                 "An edited Docker target refreshes the preview even when the action ID stays the same");
 
@@ -198,8 +198,8 @@ public final class RecoveryInteractorChecks {
 
     private static void permissionDeniedIsRecordedAndIncidentStaysUnresolved() {
         Fixture f = new Fixture();
-        f.containers.operationFailure = new ContainerAccessException(
-                ContainerAccessException.Kind.PERMISSION_DENIED, "permission denied");
+        f.containers.operationFailure = new ContainerOperationException(
+                ContainerOperationException.Kind.PERMISSION_DENIED, "permission denied");
         f.confirm();
         RecoveryAttempt attempt = only(f.output.attempts).getAttempt();
         check(attempt.getOutcome() == RecoveryAttempt.Outcome.PERMISSION_DENIED
@@ -219,7 +219,7 @@ public final class RecoveryInteractorChecks {
 
     private static void failedOperationIsRecorded() {
         Fixture f = new Fixture();
-        f.containers.operationFailure = new ContainerAccessException(ContainerAccessException.Kind.FAILED, "boom");
+        f.containers.operationFailure = new ContainerOperationException(ContainerOperationException.Kind.FAILED, "boom");
         f.confirm();
         check(only(f.output.attempts).getAttempt().getOutcome() == RecoveryAttempt.Outcome.FAILED,
                 "A failed operation is recorded as failed");
@@ -231,8 +231,8 @@ public final class RecoveryInteractorChecks {
                 "An unexpected exception during dispatch cannot establish the outcome");
 
         Fixture timeout = new Fixture();
-        timeout.containers.operationFailure = new ContainerAccessException(
-                ContainerAccessException.Kind.UNKNOWN_OUTCOME, "Timed out waiting for Docker");
+        timeout.containers.operationFailure = new ContainerOperationException(
+                ContainerOperationException.Kind.UNKNOWN_OUTCOME, "Timed out waiting for Docker");
         timeout.confirm();
         IncidentRecoveryRecord uncertain = timeout.records.stored.get(timeout.incident.getId());
         check(only(uncertain.getAttempts()).getOutcome() == RecoveryAttempt.Outcome.UNKNOWN
@@ -243,8 +243,8 @@ public final class RecoveryInteractorChecks {
     private static void unavailableEngineIsRecordedWithoutOperation() {
         Fixture f = new Fixture();
         f.preview();
-        f.containers.inspectFailure = new ContainerAccessException(
-                ContainerAccessException.Kind.UNAVAILABLE, "engine unreachable");
+        f.containers.inspectFailure = new ContainerOperationException(
+                ContainerOperationException.Kind.UNAVAILABLE, "engine unreachable");
         f.confirm();
         RecoveryAttemptResult result = only(f.output.attempts);
         check(result.getAttempt().getOutcome() == RecoveryAttempt.Outcome.FAILED
@@ -393,7 +393,7 @@ public final class RecoveryInteractorChecks {
                         .map(RecoveryAction::getTargetServiceId).collect(Collectors.toList()).equals(List.of(f.api.getId())),
                 "The incident recommendation query skips the recovered DB and promotes the failing API");
         f.interactor.previewRecovery(f.incident.getId(), apiAction.getId());
-        RecoveryPreview preview = only(f.output.previews);
+        RecoveryProposal preview = only(f.output.previews);
         check(preview.getContainerId().equals("api-container")
                         && preview.getDecision().getOperation().equals(Optional.of(RecoveryOperation.RESTART)),
                 "Once DB has recovered, the still-failing API is offered for recovery");
@@ -630,7 +630,7 @@ public final class RecoveryInteractorChecks {
                 preview();
             }
             if (!output.previews.isEmpty()) {
-                RecoveryPreview preview = output.previews.remove(output.previews.size() - 1);
+                RecoveryProposal preview = output.previews.remove(output.previews.size() - 1);
                 interactor.executeRecovery(new RecoveryRequest(preview));
             }
         }
@@ -672,8 +672,8 @@ public final class RecoveryInteractorChecks {
 
     private static final class FakeContainers implements ContainerStateReader, ContainerOperator {
         ContainerState state = new ContainerState(ContainerState.Status.RUNNING, false);
-        ContainerAccessException inspectFailure;
-        ContainerAccessException operationFailure;
+        ContainerOperationException inspectFailure;
+        ContainerOperationException operationFailure;
         RuntimeException unexpectedFailure;
         int inspections;
         String identity;
@@ -770,7 +770,7 @@ public final class RecoveryInteractorChecks {
     }
 
     private static final class RecordingOutput implements RecoveryOutputBoundary {
-        final List<RecoveryPreview> previews = new ArrayList<>();
+        final List<RecoveryProposal> previews = new ArrayList<>();
         final List<RecoveryAttemptResult> attempts = new ArrayList<>();
         final List<ManualRecoveryGuidance> manual = new ArrayList<>();
         final List<VerificationResult> verifications = new ArrayList<>();
@@ -778,7 +778,7 @@ public final class RecoveryInteractorChecks {
         final List<String> errors = new ArrayList<>();
 
         @Override
-        public void presentPreview(RecoveryPreview preview) { previews.add(preview); }
+        public void presentPreview(RecoveryProposal preview) { previews.add(preview); }
 
         @Override
         public void presentAttempt(RecoveryAttemptResult result) { attempts.add(result); }
