@@ -274,6 +274,159 @@ sequenceDiagram
     Recovery-->>Incidents: Show resolved status when verification passes
 ```
 
+### Detailed execution sequences
+
+These diagrams from the use-case architecture guides expand the monitoring, investigation, and recovery steps above.
+
+<details>
+<summary>UC2 — Persist a check and deliver failures</summary>
+
+Shows where checks are written and how failures cross from monitoring to investigation.
+
+```mermaid
+sequenceDiagram
+    actor Developer
+    participant View as MonitoringView
+    participant Controller as MonitoringController
+    participant UC2 as MonitoringInteractor
+    participant Checker as HealthChecker
+    participant Store as ObservationStore
+    participant Evaluator as HealthStateEvaluator
+    participant Listener as IncidentFailureConnector
+    participant UC3 as Serialized incident boundary
+    participant Presenter as MonitoringPresenter
+
+    Developer->>View: Check once
+    View->>Controller: checkOnce(selected service)
+    Note over Controller,UC2: SwingWorker runs the check off the EDT
+    Controller->>UC2: checkOnce(service)
+    opt Previously pending events
+        UC2->>Listener: deliver(original event)
+        Listener->>UC3: processFailure(input) when readable
+        UC3-->>Listener: processing result
+        Listener-->>UC2: confirmation or retry
+        Note over UC2: Remove and remember only confirmed IDs
+    end
+    UC2->>Checker: check(service)
+    Checker-->>UC2: PASS, FAIL or MONITORING_ERROR observation
+    UC2->>Store: save(observation)
+    alt Save fails
+        UC2->>Presenter: presentError(message)
+    else Save succeeds
+        UC2->>Presenter: presentCheckResult(observation)
+        UC2->>Store: Read full history for replay, otherwise timestamp range
+        alt History read fails
+            UC2->>Presenter: presentError(message)
+        else History is readable
+            Store-->>UC2: full history or new observations
+            UC2->>Evaluator: Replay or append using MonitoringHistory
+            Evaluator-->>UC2: health and threshold events from this batch
+            loop Each event not pending or confirmed
+                Note over UC2: Enqueue the event before attempting delivery
+                UC2->>Listener: deliver(event)
+                Listener->>UC3: processFailure(input) when readable
+                UC3-->>Listener: processing result
+                Listener-->>UC2: true or false
+                Note over UC2: Keep unconfirmed events for a later check
+            end
+            UC2->>Presenter: presentHealth(evaluated health)
+        end
+    end
+    Note over Presenter,View: Presenter posts updates to the EDT through the view model
+```
+
+[Source diagram in the architecture guide](docs/uc2-service-health-monitoring.md#check-once-and-deliver-a-failure)
+
+</details>
+
+<details>
+<summary>UC3 — Correlate and diagnose an incident</summary>
+
+Shows how failure evidence and dependency rules are used to select and update an incident.
+
+```mermaid
+sequenceDiagram
+    participant A as RuleBasedIncidentAssessment
+    participant P as DependencyIncidentCorrelationPolicy
+    participant R as DiagnosticRules
+    participant N as Incident
+
+    A->>P: select(input, snapshot of all unresolved failures, unresolved)
+    P-->>A: the single related incident, or none
+    alt related incident found
+        A->>N: recordFailure(failure)
+    else none, or more than one candidate
+        A->>N: Incident.open(failure)
+    end
+    loop each rule
+        A->>R: evaluate(snapshot of the incident's failures)
+        R-->>A: findings
+    end
+    A->>N: updateAssessment(potentially affected, findings)
+```
+
+[Source diagram in the architecture guide](docs/uc3-investigate-incident.md#correlate-and-diagnose)
+
+</details>
+
+<details>
+<summary>UC4 — Execute a confirmed recovery</summary>
+
+Shows the target recheck, worker handoff, and recovery records that surround a confirmed Docker operation.
+
+```mermaid
+sequenceDiagram
+    actor Dev as Developer
+    participant UI as RecoveryPanel / RecoveryController
+    participant I as RecoveryInteractor (incident worker)
+    participant Q as VerifiedRecoveryRecommendations
+    participant CS as ContainerStateReader (Docker worker)
+    participant P as ContainerRecoveryPolicy
+    participant CO as ContainerOperator (Docker worker)
+    participant RR as RecoveryRecordRepository
+    participant O as RecoveryPresenter
+
+    Dev->>UI: Confirm the displayed target and operation
+    UI->>I: executeRecovery(RecoveryRequest with approved preview)
+    Note over I: Reject an obsolete or already consumed preview
+    I->>Q: Recalculate recommendations after loading incident and configuration
+    I->>RR: findByIncidentId(incidentId) to check history is readable
+    I-)CS: inspect(configuredTarget)
+    CS--)I: Current container state or inspection error
+    I->>Q: Recheck eligibility after reloading incident and configuration
+    alt Configured target changed during inspection
+        I->>I: Build a new preview for the latest target
+    else Inspection failed for the current target
+        I->>RR: Save failed or denied attempt without an operation
+        I->>O: presentAttempt(RecoveryAttemptResult)
+    else Current state is available
+        I->>Q: Assess current target health
+        I->>P: select(state, targetHealth)
+        P-->>I: RecoveryDecision
+        alt No operation applies
+            I->>O: presentManualSteps(ManualRecoveryGuidance)
+        else Target, canonical identity, or operation differs from approved preview
+            I->>O: presentPreview(RecoveryPreview)
+            Note over UI,I: Developer must confirm the updated preview
+        else Approved preview still matches
+            I->>RR: Persist confirmed intent with unknown outcome
+            Note over I,CO: Dispatch only after this write succeeds
+            I-)CO: start / unpause / restart(canonicalContainerId)
+            CO--)I: Command outcome
+            I->>RR: Replace the intent with its result using the same attempt ID
+            I->>O: presentAttempt(RecoveryAttemptResult)
+            opt Successful attempt saved
+                I->>I: Verify against the current incident
+            end
+        end
+    end
+    O--)UI: Publish the completed response on the EDT
+```
+
+[Source diagram in the architecture guide](docs/uc4-recover-service.md#execute-a-confirmed-recovery)
+
+</details>
+
 ## UI Design Choices
 
 The three tabs follow the developer's workflow. **Configure** defines the targets and dependencies,
@@ -373,18 +526,23 @@ mvn test-compile dependency:copy-dependencies
 Run a class through Maven with the test classpath. This works with the Java runtime Maven is already using.
 
 ```sh
-mvn exec:java "-Dexec.mainClass=app.ConfigurationSharingChecks" "-Dexec.classpathScope=test"
+mvn exec:java "-Dexec.mainClass=use_case.configure_monitored_system.ConfigurationCheckSuite" "-Dexec.classpathScope=test"
 ```
 
-To run a different check, replace `app.ConfigurationSharingChecks` with the class name in this table.
+To run a different check, replace `use_case.configure_monitored_system.ConfigurationCheckSuite` with the class name in this table.
 
 | Coverage | Check class |
 | --- | --- |
 | Domain invariants | `entity.DomainChecks` |
+| All UC1 headless checks | `use_case.configure_monitored_system.ConfigurationCheckSuite` |
 | UC1 configuration validation | `use_case.configure_monitored_system.ConfigurationInteractorChecks` |
+| UC1 numeric and URI boundaries | `use_case.configure_monitored_system.ConfigurationBoundaryChecks` |
 | UC1 JSON storage | `data_access.configuration.JsonConfigurationRepositoryChecks` |
+| UC1 strict JSON validation and repair | `data_access.configuration.JsonConfigurationFormatChecks` |
 | UC1 presenter and Observer notifications | `interface_adapter.configuration.ConfigurationPresenterChecks` |
+| UC1 Configure editor behavior | `view.ConfigurationEditorChecks` |
 | Configure updates to Monitor and Incidents | `app.ConfigurationSharingChecks` |
+| Checked-in demo configuration imports correctly | `app.DemoConfigurationChecks` |
 | UC2 Monitor controls, outcome filters, history and view model | `interface_adapter.monitor_service_health.MonitoringUiChecks` |
 | UC3 diagnosis, repositories and adapters | `use_case.investigate_incident.InvestigateIncidentCheckSuite` |
 | UC3 incident selection, refresh, evidence, and recovery shortcut | `view.IncidentUiChecks` |

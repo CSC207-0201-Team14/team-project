@@ -469,6 +469,16 @@ java -Djava.awt.headless=true -cp "target/classes:target/test-classes:target/dep
 Use the same classpath with `use_case.configure_monitored_system.ConfigurationInteractorChecks` or
 `data_access.configuration.JsonConfigurationRepositoryChecks` to run the other UC1 checks.
 
+Run all UC1 checks from the repository root with Maven's test classpath.
+
+```sh
+mvn test-compile exec:java "-Dexec.mainClass=use_case.configure_monitored_system.ConfigurationCheckSuite" "-Dexec.classpathScope=test"
+```
+
+The suite includes domain invariants, exact input boundaries, strict JSON import and repair,
+worker and UI dispatch ordering, editor interactions, and the demo configuration. The
+[README test table](../README.md#run-the-checks) lists the individual entry points.
+
 ### Walk through it in Sentinel
 
 1. Add an HTTP service and a Docker service and create a directed dependency between them.
