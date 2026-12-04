@@ -427,6 +427,27 @@ sequenceDiagram
 
 </details>
 
+## Architecture trade-offs
+
+- **Entity references.** UC1's output boundary, presenter, and ViewModel use immutable
+  `MonitoredSystem` snapshots. The draft copies the saved service map before editing it.
+  These dependencies point inward, and keeping the saved snapshots avoids parallel models
+  for the same data.
+- **Configure form inputs.** `ServiceEditor` packages the service fields into `ServiceInput`,
+  and `ConfigurationView` packages the system fields and draft map into `ConfigurationInput`.
+  These classes carry the raw form values across the input boundary. The controller submits
+  the request through that boundary, and `ConfigurationInteractor` owns parsing, validation,
+  and saving. Reusing the request types avoids a duplicate form model and a second mapping step.
+- **CAVE limitations.** CAVE 1.1.3 matches package names to use cases, so UC1's adapter package
+  matches `configure_monitored_system`. Its class-name matching can misread recovery names
+  containing “view” or “access” and conflate names such as `IncidentSummary`,
+  `RecoveryAttemptResult`, or `ServiceVerification` with entities. It also skips imports from
+  views. Review those dependencies in code when interpreting the report.
+- **CAVE role names.** `cave start` can mark `inputData`, `outputData`, `dataAccessInterface`,
+  and `dataAccess` as missing when the filenames differ from its conventions. In UC1,
+  `ConfigurationInput`, `ConfigurationLoadResult`, `ConfigurationRepository`, and
+  `JsonConfigurationRepository` fill those roles.
+
 ## UI Design Choices
 
 The three tabs follow the developer's workflow. **Configure** defines the targets and dependencies,
@@ -542,7 +563,7 @@ To run a different check, replace `use_case.configure_monitored_system.Configura
 | UC1 numeric and URI boundaries | `use_case.configure_monitored_system.ConfigurationBoundaryChecks` |
 | UC1 JSON storage | `data_access.configuration.JsonConfigurationRepositoryChecks` |
 | UC1 strict JSON validation and repair | `data_access.configuration.JsonConfigurationFormatChecks` |
-| UC1 presenter and Observer notifications | `interface_adapter.configuration.ConfigurationPresenterChecks` |
+| UC1 presenter and Observer notifications | `interface_adapter.configure_monitored_system.ConfigurationPresenterChecks` |
 | UC1 Configure editor behavior | `view.ConfigurationEditorChecks` |
 | Configure updates to Monitor and Incidents | `app.ConfigurationSharingChecks` |
 | Checked-in demo configuration imports correctly | `app.DemoConfigurationChecks` |

@@ -31,9 +31,9 @@ failures, and UC4 performs and verifies recovery.
 | Entities (`entity`) | `MonitoredSystem`, `Service`, `Dependency` | Hold the saved system, its services, and its directed relationships. Enforce rules within that system. |
 | Entities | `MonitoringTarget`, `MonitoringPolicy` | Represent a single check target and its timing and thresholds. |
 | Use case (`use_case.configure_monitored_system`) | `ConfigurationInteractor`, `ConfigurationInputBoundary`, `ConfigurationOutputBoundary` | Coordinate load and save, validate the draft, and report results or errors. |
-| Use-case data | `ConfigurationDraft`, `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
+| Use-case data | `ConfigurationInput`, `ServiceInput`, `ConfigurationLoadResult` | Carry draft fields into the use case and return loaded systems alongside skipped filenames. |
 | Use-case repository port | `ConfigurationRepository`, `ConfigurationStoreException` | Define how callers list, look up and replace saved configurations and how failures are reported. |
-| Interface adapters (`interface_adapter.configuration`) | `ConfigurationController`, `ConfigurationPresenter`, `ConfigurationViewModel` | Dispatch configuration requests to the worker and publish saved systems or errors to observers on Swing's Event Dispatch Thread (EDT). |
+| Interface adapters (`interface_adapter.configure_monitored_system`) | `ConfigurationController`, `ConfigurationPresenter`, `ConfigurationViewModel`, `ConfigurationDraft` | Dispatch requests to the worker, publish results on the EDT, and manage the unsaved service map. |
 | Swing views (`view`) | `ConfigurationView`, `ServiceEditor`, `SentinelStyle` | Manage the form, show the draft lists and dialogs, and style the editor. |
 | Data access (`data_access.configuration`) | `JsonConfigurationRepository` | Convert systems to and from JSON, write replacements, and handle unreadable files. |
 | Shared read adapter | `ConfigurationReader`, `ConfigurationSnapshot`, `ConfigurationRepositoryReader` | Let investigation and recovery read the saved configuration through their shared read interface. |
@@ -149,6 +149,7 @@ classDiagram
     class ConfigurationController
     class ConfigurationPresenter
     class ConfigurationViewModel
+    class ConfigurationDraft
     class ConfigurationRepository
     class ConfigurationReader {
         <<interface>>
@@ -162,6 +163,7 @@ classDiagram
     Sentinel --> ConfigurationViewModel : observes saved roster
     ConfigurationPresenter --> ConfigurationViewModel : publishes results
     ConfigurationView --> ConfigurationViewModel : observes results
+    ConfigurationView --> ConfigurationDraft : edits the unsaved service map
     Sentinel --> MonitoringView : supplies saved systems
     Sentinel --> IncidentView : supplies system IDs and names
     ConfigurationView --> ConfigurationController : submits draft
@@ -279,9 +281,9 @@ runs on the EDT.
 ### Editing the draft
 
 `ConfigurationView` holds the last saved version and the editable name and description fields.
-`ConfigurationDraft` holds the editable service map and removes all dependencies connected to a
-deleted service. The view delegates the removal and redraws the map. Selecting a different system,
-creating a new draft, reloading, or closing the window can discard an unsaved draft.
+The interface adapter `ConfigurationDraft` holds the editable service map and removes the dependencies
+of a deleted service. The view delegates the removal and redraws the map. Selecting a different
+system, creating a new draft, reloading, or closing the window can discard an unsaved draft.
 The view asks before it discards changes. If the developer declines, it keeps the existing draft.
 The panel delegates its dialogs to `ConfigurationDialogs`. The desktop uses `SwingConfigurationDialogs`,
 and the headless checks can record warnings and errors and provide answers to confirmation prompts.
@@ -289,7 +291,8 @@ and the headless checks can record warnings and errors and provide answers to co
 `ServiceEditor` returns an optional `ServiceInput`. Cancelling leaves the draft alone. The add dialog
 uses a new UUID and the edit dialog reuses the current service's UUID. The target label changes with the
 selected monitoring method. The Services and Dependencies panels use the current draft names, so a
-rename appears in both places before the configuration is saved.
+rename appears in both places before the configuration is saved. The README explains why the form
+assembles the request data directly. [Architecture trade-offs](../README.md#architecture-trade-offs)
 
 A new service defaults to HTTP with a 10,000 ms interval, a 2,000 ms timeout, a failure threshold of
 three, and a recovery threshold of two. Editing an existing service opens its saved or draft values.
@@ -444,7 +447,7 @@ system. The tradeoff is that adding another consumer requires a wiring change in
 | --- | --- |
 | [`ConfigurationInteractorChecks`](../src/test/java/use_case/configure_monitored_system/ConfigurationInteractorChecks.java) | Successful edits, draft validation, skipped-file output, and retry after a storage error. |
 | [`JsonConfigurationRepositoryChecks`](../src/test/java/data_access/configuration/JsonConfigurationRepositoryChecks.java) | JSON round trips and replacements, directory and file errors, and loading good files alongside invalid ones. |
-| [`ConfigurationPresenterChecks`](../src/test/java/interface_adapter/configuration/ConfigurationPresenterChecks.java) | Named notifications, listener removal, retries with identical errors, and presenter delivery through a test executor. |
+| [`ConfigurationPresenterChecks`](../src/test/java/interface_adapter/configure_monitored_system/ConfigurationPresenterChecks.java) | Named notifications, listener removal, retries with identical errors, and presenter delivery through a test executor. |
 | [`ConfigurationSharingChecks`](../src/test/java/app/ConfigurationSharingChecks.java) | Loading, adding, and editing a system updates Monitor and Incidents. It checks that a rename preserves the system ID, service updates reach Monitor, and Incidents requests the same ID after a rename. |
 
 The sharing check exercises the real Swing panels, controller, interactor, presenter and JSON storage
