@@ -439,10 +439,10 @@ sequenceDiagram
   the request through that boundary, and `ConfigurationInteractor` owns parsing, validation,
   and saving. Reusing the request types avoids a duplicate form model and a second mapping step.
 - **CAVE limitations.** CAVE 1.1.3 matches package names to use cases, so UC1's adapter package
-  matches `configure_monitored_system`. Its class-name matching can misread recovery names
-  containing “view” or “access” and conflate names such as `IncidentSummary`,
-  `RecoveryAttemptResult`, or `ServiceVerification` with entities. It also skips imports from
-  views. Review those dependencies in code when interpreting the report.
+  matches `configure_monitored_system`. Its class-name matching can conflate names such
+  as `IncidentSummary`, `RecoveryAttemptResult`, or `ServiceVerification` with entities.
+  It also skips imports from views. Review those dependencies in code when interpreting
+  the report.
 - **CAVE role names.** `cave start` can mark `inputData`, `outputData`, `dataAccessInterface`,
   and `dataAccess` as missing when the filenames differ from its conventions. In UC1,
   `ConfigurationInput`, `ConfigurationLoadResult`, `ConfigurationRepository`, and
