@@ -6,7 +6,6 @@ import entity.Service;
 import interface_adapter.monitor_service_health.MonitoringController;
 import interface_adapter.monitor_service_health.MonitoringViewModel;
 import interface_adapter.monitor_service_health.MonitoringViewModel.HistoryFilter;
-import use_case.monitor_service_health.MonitoringStartResult;
 import view.SentinelStyle;
 
 import javax.swing.BoxLayout;
@@ -18,6 +17,7 @@ import javax.swing.JList;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
@@ -52,6 +52,7 @@ public final class MonitoringView extends JPanel {
     private final JLabel healthLabel = new JLabel("Health: UNKNOWN");
     private final JLabel targetLabel = new JLabel("Save a system in Configure to begin.");
     private final JLabel noticeLabel = new JLabel(" ");
+    private final JTextArea startFailureDetails = new JTextArea();
     private final JLabel errorLabel = new JLabel(" ");
     private final JLabel historySummary = new JLabel(" ");
     private final JComboBox<HistoryFilter> historyFilter = new JComboBox<>(HistoryFilter.values());
@@ -108,11 +109,7 @@ public final class MonitoringView extends JPanel {
         startAllButton.addActionListener(event -> {
             MonitoredSystem system = selectedSystem();
             if (system != null) {
-                MonitoringStartResult result = controller.startAll(system.getServices());
-                showNotice(result.getStartedServices().size() + " started, "
-                        + result.getAlreadyRunningCount() + " already running, "
-                        + result.getFailedCount() + " failed to start.",
-                        result.getFailedCount() > 0 ? SentinelStyle.WARNING : SentinelStyle.MUTED);
+                controller.startAll(system.getServices());
                 refresh();
             }
         });
@@ -164,6 +161,15 @@ public final class MonitoringView extends JPanel {
         errorLabel.setForeground(SentinelStyle.ERROR);
         messages.add(targetLabel);
         messages.add(noticeLabel);
+        startFailureDetails.setEditable(false);
+        startFailureDetails.setOpaque(false);
+        startFailureDetails.setLineWrap(true);
+        startFailureDetails.setWrapStyleWord(true);
+        startFailureDetails.setFont(noticeLabel.getFont());
+        startFailureDetails.setForeground(SentinelStyle.WARNING);
+        startFailureDetails.setVisible(false);
+        startFailureDetails.getAccessibleContext().setAccessibleName("Monitoring start failures");
+        messages.add(startFailureDetails);
         messages.add(errorLabel);
 
         JPanel toolbar = SentinelStyle.card(new BorderLayout(0, 10));
@@ -271,6 +277,8 @@ public final class MonitoringView extends JPanel {
     }
 
     private void showNotice(String text, Color color) {
+        startFailureDetails.setText("");
+        startFailureDetails.setVisible(false);
         noticeLabel.setForeground(color);
         noticeLabel.setText(text);
     }
@@ -290,6 +298,15 @@ public final class MonitoringView extends JPanel {
 
     private void modelChanged(PropertyChangeEvent event) {
         switch (event.getPropertyName()) {
+            case MonitoringViewModel.START_RESULT:
+                showNotice(viewModel.getStartSummary(), viewModel.getStartFailures().isEmpty()
+                        ? SentinelStyle.MUTED : SentinelStyle.WARNING);
+                startFailureDetails.setText(String.join("\n", viewModel.getStartFailures()));
+                startFailureDetails.setVisible(!viewModel.getStartFailures().isEmpty());
+                refresh();
+                revalidate();
+                repaint();
+                break;
             case MonitoringViewModel.RESULT:
                 HealthCheckResult result = (HealthCheckResult) event.getNewValue();
                 Service service = selectedService();

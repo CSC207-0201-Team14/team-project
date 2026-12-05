@@ -30,11 +30,18 @@ public final class MonitoringErrorRoutingChecks {
         for (boolean scheduled : List.of(false, true)) {
             routesFailureAndAllowsNextCheck(scheduled, false);
             routesFailureAndAllowsNextCheck(scheduled, true);
+            routesFailureAndAllowsNextCheck(scheduled, false, null);
+            routesFailureAndAllowsNextCheck(scheduled, false, "   ");
         }
         System.out.println("MonitoringErrorRoutingChecks passed");
     }
 
     private static void routesFailureAndAllowsNextCheck(boolean scheduled, boolean historyFailure) throws Exception {
+        routesFailureAndAllowsNextCheck(scheduled, historyFailure, "checker failed");
+    }
+
+    private static void routesFailureAndAllowsNextCheck(boolean scheduled, boolean historyFailure,
+                                                       String checkerMessage) throws Exception {
         Service service = new Service(UUID.randomUUID(), UUID.randomUUID(), "Test API",
                 MonitoringTarget.http(URI.create("http://localhost/health")),
                 new MonitoringPolicy(Duration.ofSeconds(2), Duration.ofSeconds(1), 2, 1));
@@ -72,7 +79,7 @@ public final class MonitoringErrorRoutingChecks {
             require(!SwingUtilities.isEventDispatchThread(), "Health checks must run away from the EDT");
             int attempt = attempts.incrementAndGet();
             if (!historyFailure && attempt == 1) {
-                throw new IllegalStateException("checker failed");
+                throw new IllegalStateException(checkerMessage);
             }
             return new HealthCheckResult(UUID.randomUUID(), selected.getId(),
                     Instant.parse("2026-12-04T12:00:00Z").plusSeconds(attempt),
@@ -94,7 +101,9 @@ public final class MonitoringErrorRoutingChecks {
             SwingUtilities.invokeAndWait(() -> {
                 require(errorEvents.get() == 1, "One failure must produce one error event");
                 require(model.getErrorMessage().equals("Check could not complete: "
-                        + (historyFailure ? "history lookup failed" : "checker failed")),
+                        + (historyFailure ? "history lookup failed"
+                            : checkerMessage == null || checkerMessage.isBlank() ? "IllegalStateException"
+                            : checkerMessage)),
                         "The interactor must preserve the failure explanation");
                 require(model.getResults().size() == (historyFailure ? 1 : 0),
                         "A thrown checker must not invent an observation; saved results survive a read failure");

@@ -46,12 +46,11 @@ public final class MonitoringController {
         return started;
     }
 
-    public MonitoringStartResult startAll(List<Service> services) {
+    public void startAll(List<Service> services) {
         MonitoringStartResult result = sessions.startAll(services);
         for (Service service : result.getStartedServices()) {
             activeServices.putIfAbsent(service.getId(), service);
         }
-        return result;
     }
 
     public boolean isMonitoring(UUID serviceId) {

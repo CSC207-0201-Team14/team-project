@@ -17,6 +17,7 @@ import javax.swing.JComboBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import java.awt.Component;
 import java.awt.Container;
@@ -255,11 +256,17 @@ public final class MonitoringUiChecks {
                 label.getText().equals("1 started, 1 already running, 1 failed to start.")) != null,
                 "The outcome reports successful, skipped and failed counts");
         require(startAll.isEnabled(), "A failed start can be retried");
+        JTextArea failures = component(view, JTextArea.class,
+                area -> "Rejected: Test rejection".equals(area.getText()));
+        require(failures != null && failures.isVisible() && !failures.isEditable(),
+                "The presenter-provided service name and failure reason must be visible");
 
         systems.setSelectedIndex(1);
         startAll.doClick(0);
         require(sessions.isMonitoring(elsewhere.getId()) && !startAll.isEnabled(),
                 "Start all uses the current picker and disables when its whole system is running");
+        require(failures.getText().isEmpty() && !failures.isVisible(),
+                "A successful later batch clears the previous failure details");
 
         Service edited = new Service(next.getId(), firstId, next.getName(), next.getMonitoringTarget(),
                 new MonitoringPolicy(Duration.ofSeconds(6), Duration.ofSeconds(1), 2, 2));
