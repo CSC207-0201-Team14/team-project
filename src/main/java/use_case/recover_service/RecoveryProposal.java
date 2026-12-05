@@ -9,7 +9,7 @@ import java.util.Objects;
  * recorded failure, and the decision they determine. When no operation is chosen, the decision explains why
  * and the manual next steps apply instead.
  */
-public final class RecoveryPreview {
+public final class RecoveryProposal {
     private final RecoveryAction action;
     private final String serviceName;
     private final String containerId;
@@ -18,7 +18,7 @@ public final class RecoveryPreview {
     private final RecoveryDecision decision;
     private final List<String> manualSteps;
 
-    public RecoveryPreview(RecoveryAction action, String serviceName, String containerId, ContainerState state,
+    public RecoveryProposal(RecoveryAction action, String serviceName, String containerId, ContainerState state,
                            ServiceVerification targetHealth, RecoveryDecision decision, List<String> manualSteps) {
         this.action = Objects.requireNonNull(action, "action");
         this.serviceName = Objects.requireNonNull(serviceName, "serviceName");

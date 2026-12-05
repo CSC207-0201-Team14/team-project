@@ -6,7 +6,8 @@ import java.util.concurrent.CompletionStage;
 /**
  * UC4 entry points. Invoke off the Swing EDT. Calls are synchronous and read and save incidents,
  * so callers must serialize them with other incident writers (UC3's incident worker).
- * Every outcome, including errors, is reported through the output boundary.
+ * Every outcome, including errors and a rejected submission, is reported through the output boundary,
+ * followed by exactly one {@link RecoveryOutputBoundary#presentRequestComplete()} per call.
  */
 public interface RecoveryInputBoundary {
     /**

@@ -1,7 +1,7 @@
 package interface_adapter.recover_service;
 
 import use_case.recover_service.RecoveryInputBoundary;
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import use_case.recover_service.RecoveryRequest;
 
 import java.util.UUID;
@@ -10,18 +10,19 @@ import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.function.Supplier;
 
-/** EDT entry point. Keeps each presenter response associated with the request that produced it. */
+/**
+ * EDT entry point. Admits one request at a time so each presenter batch belongs to the request that produced it.
+ * Output, including errors, reaches the view only through the output boundary.
+ */
 public final class RecoveryController {
     private final RecoveryInputBoundary recovery;
-    private final RecoveryViewModel model;
     private final Executor uiThread;
     private CompletionStage<Void> active = CompletableFuture.completedFuture(null);
     private boolean accepting = true;
     private boolean busy;
 
-    public RecoveryController(RecoveryInputBoundary recovery, RecoveryViewModel model, Executor uiThread) {
+    public RecoveryController(RecoveryInputBoundary recovery, Executor uiThread) {
         this.recovery = recovery;
-        this.model = model;
         this.uiThread = uiThread;
     }
 
@@ -29,8 +30,8 @@ public final class RecoveryController {
         submit(() -> recovery.previewRecovery(incidentId, actionId));
     }
 
-    public void confirm(RecoveryPreview preview) {
-        submit(() -> recovery.executeRecovery(new RecoveryRequest(preview)));
+    public void confirm(RecoveryProposal proposal) {
+        submit(() -> recovery.executeRecovery(new RecoveryRequest(proposal)));
     }
 
     public void beginManualVerification(UUID incidentId) {
@@ -59,16 +60,10 @@ public final class RecoveryController {
         try {
             active = task.get();
         } catch (RuntimeException failure) {
+            // The input boundary reports its own failures; this only keeps the controller usable.
             active = CompletableFuture.failedFuture(failure);
         }
-        active.whenCompleteAsync((ignored, failure) -> {
-            busy = false;
-            if (accepting) {
-                if (failure != null) {
-                    model.append("Could not complete the recovery request. " + failure.getMessage());
-                }
-                model.publish();
-            }
-        }, uiThread);
+        // The presenter queues its publish on the EDT before the request completes, so this runs after it.
+        active.whenCompleteAsync((ignored, failure) -> busy = false, uiThread);
     }
 }

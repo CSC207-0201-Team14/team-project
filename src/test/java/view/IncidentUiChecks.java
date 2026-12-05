@@ -34,7 +34,7 @@ public final class IncidentUiChecks {
     private static void rendersOnlyTheSelectedIncident() {
         IncidentViewModel model = new IncidentViewModel();
         RecoveryViewModel recovery = new RecoveryViewModel();
-        IncidentView view = new IncidentView(model, new RecoveryController(null, recovery, SwingUtilities::invokeLater),
+        IncidentView view = new IncidentView(model, new RecoveryController(null, SwingUtilities::invokeLater),
                 recovery);
         Selection requests = new Selection();
         view.connect(new InvestigateIncidentController(requests));

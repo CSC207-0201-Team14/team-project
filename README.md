@@ -406,7 +406,7 @@ sequenceDiagram
         alt No operation applies
             I->>O: presentManualSteps(ManualRecoveryGuidance)
         else Target, canonical identity, or operation differs from approved preview
-            I->>O: presentPreview(RecoveryPreview)
+            I->>O: presentPreview(RecoveryProposal)
             Note over UI,I: Developer must confirm the updated preview
         else Approved preview still matches
             I->>RR: Persist confirmed intent with unknown outcome

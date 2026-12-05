@@ -4,22 +4,34 @@ import entity.IncidentRecoveryRecord;
 import use_case.recover_service.ManualRecoveryGuidance;
 import use_case.recover_service.RecoveryAttemptResult;
 import use_case.recover_service.RecoveryOutputBoundary;
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import use_case.recover_service.ResolutionResult;
 import use_case.recover_service.VerificationResult;
 
+import javax.swing.SwingUtilities;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.concurrent.Executor;
 
-/** Formats recovery output for the shared view model. */
+/**
+ * Formats recovery output for the shared view model. Lines from one request accumulate in the model and are
+ * published once, on the EDT, when the interactor reports that the request is complete.
+ */
 public final class RecoveryPresenter implements RecoveryOutputBoundary {
     private final RecoveryViewModel model;
+    private final Executor uiThread;
 
     public RecoveryPresenter(RecoveryViewModel model) {
-        this.model = model;
+        this(model, SwingUtilities::invokeLater);
+    }
+
+    public RecoveryPresenter(RecoveryViewModel model, Executor uiThread) {
+        this.model = Objects.requireNonNull(model, "model");
+        this.uiThread = Objects.requireNonNull(uiThread, "uiThread");
     }
 
     @Override
-    public void presentPreview(RecoveryPreview current) {
+    public void presentPreview(RecoveryProposal current) {
         model.append(current.getServiceName() + " (" + current.getContainerId() + "): " + current.getState());
         model.append(current.getTargetHealth().getExplanation());
         model.append(current.getDecision().getExplanation());
@@ -28,7 +40,7 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
             String operation = current.getDecision().getOperation().orElseThrow().name().toLowerCase(Locale.ROOT);
             model.append("Click Confirm operation to " + operation + " the container."
                     + " Verification starts automatically when the operation succeeds.");
-            model.setPendingPreview(current);
+            model.setPendingProposal(current);
         }
     }
 
@@ -73,5 +85,10 @@ public final class RecoveryPresenter implements RecoveryOutputBoundary {
     @Override
     public void presentError(String message) {
         model.append(message);
+    }
+
+    @Override
+    public void presentRequestComplete() {
+        uiThread.execute(model::publish);
     }
 }
