@@ -5,8 +5,10 @@
 
 <!--
     Sentinel code style, adapted from the Google Java Style checks to the conventions this repository
-    already follows: 4-space indentation, 120-character lines, and snake_case package segments that name
-    Clean Architecture layers and use cases (use_case.recover_service).
+    already follows: 4-space indentation and snake_case package segments that name Clean Architecture
+    layers and use cases (use_case.recover_service).
+    Purely cosmetic rules (line length, trailing newline) are left out so the report focuses on
+    readability and design problems.
     Every rule reports a warning so the build is never blocked; run `mvn checkstyle:check` to see them.
 -->
 <module name="Checker">
@@ -16,11 +18,6 @@
 
     <module name="FileTabCharacter">
         <property name="eachLine" value="true"/>
-    </module>
-    <module name="NewlineAtEndOfFile"/>
-    <module name="LineLength">
-        <property name="max" value="120"/>
-        <property name="ignorePattern" value="^package.*|^import.*|https?://"/>
     </module>
 
     <module name="SuppressWarningsFilter"/>

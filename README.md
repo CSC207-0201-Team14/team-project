@@ -561,12 +561,22 @@ for the [manual end-to-end demo](demo-system/README.md).
 ### Check code style
 
 Checkstyle checks the main and test sources against [`config/checkstyle/checkstyle.xml`](config/checkstyle/checkstyle.xml).
-The rules follow Google Java Style, adapted to this repository: 4-space indentation, 120-character lines,
-snake_case package segments, and one-line accessors. Every rule reports a warning, so the build never fails.
+The rules follow Google Java Style, adapted to this repository's 4-space indentation and snake_case
+package segments. Every rule reports a warning, so the build never fails.
 
 ```sh
 mvn checkstyle:check
 ```
+
+These Google Java Style rules are turned off or relaxed:
+
+| Rule | Change | Reason |
+| --- | --- | --- |
+| `LineLength` | Off | Cosmetic; long lines are left to reviewers. |
+| `NewlineAtEndOfFile` | Off | Cosmetic; it does not affect readability. |
+| `LeftCurly` | Not applied to method and constructor bodies | One-line accessors such as `public String getName() { return name; }` are the project's style. |
+| `VisibilityModifier` | Package-private and protected fields allowed | Request data is read inside its own package, and test fakes expose recorded calls. |
+| `PackageName` | Underscores allowed | Package names spell layers and use cases, such as `use_case.recover_service`. |
 
 The command prints each violation with its file, line, and rule, then the total count. The same
 configuration works in IntelliJ through the CheckStyle-IDEA plugin.
