@@ -145,7 +145,7 @@ public final class ConfigurationSharingChecks {
             Sentinel.MonitoringApplication runtime = app.wireMonitoring(
                     monitorPresenter, new IncidentPresenter(incidentModel));
             MonitoringView monitor = new MonitoringView(new MonitoringController(
-                    runtime.getChecks(), runtime.getSessions(), monitorPresenter), monitorModel);
+                    runtime.getChecks(), runtime.getSessions()), monitorModel);
             monitorSystems = find(monitor, JComboBox.class, combo -> "monitorSystem".equals(combo.getName()));
             monitorServices = find(monitor, JComboBox.class, combo -> "monitorService".equals(combo.getName()));
             JLabel incidentSystemLabel = find(incidents, JLabel.class, label -> "Monitored system".equals(label.getText()));

@@ -211,6 +211,10 @@ public final class FailureDeliveryChecks {
     ) {
         return new MonitoringOutputBoundary() {
             @Override
+            public void presentStartResult(MonitoringStartResult result) {
+            }
+
+            @Override
             public void presentCheckResult(HealthCheckResult result) {
             }
 

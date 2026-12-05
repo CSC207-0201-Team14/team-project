@@ -17,6 +17,7 @@ import use_case.investigate_incident.IncidentSummary;
 import use_case.monitor_service_health.HealthChecker;
 import use_case.monitor_service_health.MonitoringInteractor;
 import use_case.monitor_service_health.MonitoringOutputBoundary;
+import use_case.monitor_service_health.MonitoringStartResult;
 import use_case.monitor_service_health.ObservationLookup;
 import use_case.monitor_service_health.ObservationStore;
 import use_case.monitor_service_health.ObservationStoreException;
@@ -149,6 +150,7 @@ public final class IncidentMonitoringChecks {
     }
 
     private static final class Output implements MonitoringOutputBoundary, IncidentOutputBoundary {
+        @Override public void presentStartResult(MonitoringStartResult result) { }
         private final List<UUID> processedIds = new ArrayList<>();
         private final CompletableFuture<IncidentDetails> details = new CompletableFuture<>();
 

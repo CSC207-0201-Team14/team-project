@@ -277,9 +277,19 @@ sequenceDiagram
 service gets a scheduling attempt. A rejected attempt leaves that service stopped and the interactor
 continues with the remaining services.
 
-The batch result contains the services successfully started and counts for existing sessions and
-failed starts. The controller records the exact snapshots that started, then the view displays the
-three counts. The button is available if the selected system has at least one stopped service.
+The batch result contains the services successfully started, an existing-session count, and an immutable
+list of failed services with their scheduling error explanations. The interactor calls
+`MonitoringOutputBoundary.presentStartResult` once for the complete batch. `MonitoringPresenter` formats
+the three counts and the service-name/reason lines, then publishes them through the ViewModel's named
+`START_RESULT` event using its UI executor. The view reads only that display state; it does not import or
+format `MonitoringStartResult`. Failed service details wrap in a read-only text area, and a later batch
+clears obsolete details. `presentStartResult` is a required output-port method, so the compiler catches
+an adapter that omits batch-start handling. Check-only test fakes and the optional benchmark explicitly
+implement an empty handler because those workloads do not display session summaries.
+
+The controller returns no batch output data to the view. It records the exact snapshots that started
+so configuration reconciliation continues to work. The button is available if the selected system has
+at least one stopped service.
 Changing or removing one of those snapshots later stops its affected session through the same
 configuration reconciliation as an individually started service.
 
@@ -425,6 +435,16 @@ UC1's presenter output refreshes the saved-system list in the Monitor tab and up
 Changed or removed services stop their old schedules; unchanged services continue. Restarting an
 updated service is an explicit developer action. A check already running may still complete.
 
+The controller depends only on the monitoring and session input boundaries; it does not depend on
+`MonitoringOutputBoundary` or report application failures from `SwingWorker.done()`. `MonitoringInteractor`
+reports unexpected runtime failures from the check pipeline through its output boundary. The existing
+specific messages for observation-storage failures and failure-delivery errors remain in place. A checker
+that throws does not create an observation or a health update. Both manual and scheduled checks use this
+error path, and `MonitoringPresenter` dispatches the resulting ViewModel error event onto the EDT.
+Null or blank exception messages fall back to the exception class name. `MonitoringSessionInteractor`'s
+outer catch is a last-resort guard for alternative input-boundary implementations or a failing output
+adapter, not a second normal error path. Tests confirm ordinary failed checks publish exactly one error.
+
 Manual checks use `SwingWorker`. Periodic checks use one `ScheduledThreadPoolExecutor` with fixed delay,
 and session cancellation marks callbacks inactive and cancels future executions without interruption.
 Unexpected runtime errors in a periodic check are presented so later scheduled checks can still run.
@@ -484,6 +504,8 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | `IncrementalMonitoringChecks` | Replay equivalence across 16 threshold pairs, failed reads, restarts, equal timestamps, policy changes and clock rollback. |
 | `MonitoringSchedulerChecks` | Scheduling and cancellation behaviour. |
 | `MonitoringUiChecks` | Per-service display, configuration reconciliation, selection and EDT presentation. |
+| `MonitoringErrorRoutingChecks` | One-off and scheduled checker/history failures reach the ViewModel on the EDT exactly once, preserve saved observations, and allow later checks to continue. |
+| `MonitoringStartPresentationChecks` | Batch counts and all failed service names/reasons pass through the presenter to a named ViewModel event, clear on successful retry, respect the UI executor and preserve reconciliation. |
 | `HttpMonitoringWiringChecks` | Real local HTTP to UC3/JSON, cross-restart history and evidence, and shutdown during a check. |
 | `DockerHealthCheckerChecks` | Fake inspector outcome mapping, injected time/timeout and target routing. |
 | `DockerEngineInspectorChecks` | Real transport against a local simulated Engine API, including encoded targets, denied access, malformed data and timeout. |

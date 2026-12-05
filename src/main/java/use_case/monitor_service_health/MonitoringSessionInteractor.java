@@ -40,7 +40,7 @@ public final class MonitoringSessionInteractor
         try {
             schedule(service);
         } catch (RuntimeException exception) {
-            output.presentError("Could not start monitoring: " + exception.getMessage());
+            output.presentError("Could not start monitoring: " + MonitoringErrors.describe(exception));
         }
     }
 
@@ -49,7 +49,7 @@ public final class MonitoringSessionInteractor
         List<Service> requested = List.copyOf(services);
         List<Service> started = new ArrayList<>();
         int alreadyRunning = 0;
-        int failed = 0;
+        List<MonitoringStartResult.Failure> failures = new ArrayList<>();
         for (Service service : requested) {
             if (sessions.containsKey(service.getId())) {
                 alreadyRunning++;
@@ -59,10 +59,12 @@ public final class MonitoringSessionInteractor
                 schedule(service);
                 started.add(service);
             } catch (RuntimeException exception) {
-                failed++;
+                failures.add(new MonitoringStartResult.Failure(service, MonitoringErrors.describe(exception)));
             }
         }
-        return new MonitoringStartResult(started, alreadyRunning, failed);
+        MonitoringStartResult result = new MonitoringStartResult(started, alreadyRunning, failures);
+        output.presentStartResult(result);
+        return result;
     }
 
     private void schedule(Service service) {
@@ -113,8 +115,10 @@ public final class MonitoringSessionInteractor
         try {
             monitoring.checkOnce(service);
         } catch (RuntimeException exception) {
+            // Last-resort guard for alternative MonitoringInputBoundary implementations or a failing
+            // output adapter. MonitoringInteractor normally reports check failures itself.
             output.presentError(
-                    "Monitoring check failed: " + exception.getMessage()
+                    "Monitoring check failed: " + MonitoringErrors.describe(exception)
             );
         }
     }
