@@ -486,9 +486,10 @@ incident in one shared-worker task. The application drains accepted monitoring a
 the shared worker.
 
 The controller accepts one request at a time so messages from different requests cannot mix. It depends only on
-`RecoveryInputBoundary`; every outcome, including errors and a submission the worker rejects, reaches the view
-through the output boundary. The presenter formats each output into the shared view model. The interactor ends
-every request with exactly one `presentRequestComplete()`, also when a presenter call throws. The presenter then
+`RecoveryInputBoundary`; every outcome, including errors, reaches the view through the output boundary. That
+includes the worker rejecting a request, or stopping while a request runs and rejecting its final step. The
+presenter formats each output into the shared view model. The interactor ends every request with exactly one
+`presentRequestComplete()`, also when a presenter call throws or the final step is rejected. The presenter then
 queues one publish on the EDT so the panel can display the full response. Because that publish is queued before
 the request's future completes, the controller admits the next request only after it has run. On shutdown,
 `Sentinel` closes the view model so output from work still draining is discarded. The panel drops results for an
@@ -508,7 +509,7 @@ loads the record for the selected incident, including after restart.
 |---|---|
 | `ContainerRecoveryPolicyChecks` | Operation per container state; unsuitable states; the restart guard's health cases; health ignored for stopped, paused and OOM containers |
 | `RecoveryVerificationChecks` | Threshold, flapping, monitoring errors, verification and failure windows, dependents, unconfigured services, target-health assessment |
-| `RecoveryInteractorChecks` | Confirmation, stale or unknown actions, manual steps, preview without side effects, re-inspection and re-assessment at execution, a recovered target not being restarted, attempt recording and failures, shared-worker interleaving, verification after restart, storage errors, one request completion per call including rejected submissions and failing presenters |
+| `RecoveryInteractorChecks` | Confirmation, stale or unknown actions, manual steps, preview without side effects, re-inspection and re-assessment at execution, a recovered target not being restarted, attempt recording and failures, shared-worker interleaving, verification after restart, storage errors, one request completion per call, before the request ends, including rejected submissions, a rejected final step and failing presenters |
 | `entity.IncidentRecoveryRecordChecks` | Attempt history and verification-start invariants |
 | `JsonRecoveryRecordRepositoryChecks` | JSON round-trip, malformed records, failed write handling, manual verification timestamps |
 | `DockerEngineInspectorChecks` | Simulated Engine inspection and recovery calls, permission errors, timeout, and replay protection |

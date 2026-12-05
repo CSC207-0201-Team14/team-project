@@ -19,6 +19,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -77,6 +78,7 @@ public final class RecoveryInteractorChecks {
         everyRequestEndsWithOneCompletion();
         rejectedSubmissionIsPresentedAndCompleted();
         failingPresenterStillCompletesTheRequest();
+        rejectedFinalStepStillCompletesBeforeTheRequestEnds();
         System.out.println("UC4 recovery interactor checks passed");
     }
 
@@ -105,6 +107,27 @@ public final class RecoveryInteractorChecks {
                         && only(f.output.errors).equals("Could not complete the recovery request. incident worker stopped"),
                 "A rejected submission is presented through the output boundary and still completes once");
         check(f.containers.inspections == 0, "A rejected submission runs nothing");
+    }
+
+    /** The worker accepts the request but has stopped by the time the request's final step is submitted. */
+    private static void rejectedFinalStepStillCompletesBeforeTheRequestEnds() {
+        Fixture f = new Fixture();
+        Queue<Runnable> accepted = new ArrayDeque<>();
+        RecoveryInteractor stopping = f.interactor(f.incidents, f.records, command -> {
+            if (!accepted.isEmpty() || f.output.histories > 0) {
+                throw new RejectedExecutionException("incident worker stopped");
+            }
+            accepted.add(command);
+        }, Runnable::run);
+        CompletableFuture<Void> request = stopping.loadHistory(f.incident.getId()).toCompletableFuture();
+        f.output.watched = request;
+        accepted.remove().run();
+        check(f.output.histories == 1, "The accepted work ran and presented its history");
+        check(request.isDone() && f.output.completions == 1
+                        && only(f.output.errors).equals("Could not complete the recovery request. incident worker stopped"),
+                "A rejected final step is presented and still ends the request exactly once");
+        check(f.output.completedWhileRequestPending,
+                "The batch is completed before the request ends, so the next request cannot join it");
     }
 
     private static void failingPresenterStillCompletesTheRequest() {
@@ -817,6 +840,10 @@ public final class RecoveryInteractorChecks {
         final List<ResolutionResult> resolutions = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
         int completions;
+        int histories;
+        /** When set, records whether the batch ended while this request was still pending. */
+        CompletableFuture<Void> watched;
+        boolean completedWhileRequestPending;
         /** When set, previews and errors throw it, as a broken presenter would. */
         RuntimeException failure;
 
@@ -841,7 +868,7 @@ public final class RecoveryInteractorChecks {
         public void presentResolved(ResolutionResult result) { resolutions.add(result); }
 
         @Override
-        public void presentHistory(IncidentRecoveryRecord record) { }
+        public void presentHistory(IncidentRecoveryRecord record) { histories++; }
 
         @Override
         public void presentError(String message) {
@@ -852,7 +879,12 @@ public final class RecoveryInteractorChecks {
         }
 
         @Override
-        public void presentRequestComplete() { completions++; }
+        public void presentRequestComplete() {
+            completions++;
+            if (watched != null) {
+                completedWhileRequestPending = !watched.isDone();
+            }
+        }
     }
 
     private static final class MutableClock extends Clock {

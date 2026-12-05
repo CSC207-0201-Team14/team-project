@@ -21,6 +21,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -201,30 +202,50 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
                 }, incidentWorker);
     }
 
-    /** Runs one request on the incident worker and ends its output with exactly one presentRequestComplete. */
+    /**
+     * Runs one request on the incident worker and ends its output with exactly one presentRequestComplete, which
+     * happens before the returned future completes. The worker may reject the request or, if it stops while the
+     * request runs, the final step; either way the rejection is presented and the request still ends.
+     */
     private CompletableFuture<Void> submit(Supplier<CompletableFuture<Void>> work) {
         CompletableFuture<Void> accepted;
         try {
             accepted = CompletableFuture.supplyAsync(work, incidentWorker).thenCompose(Function.identity());
         } catch (RuntimeException rejected) {
-            try {
-                output.presentError("Could not complete the recovery request. " + rejected.getMessage());
-            } finally {
-                output.presentRequestComplete();
-            }
+            endAfterRejection(rejected, new AtomicBoolean());
             return done();
         }
-        return accepted.handleAsync((ignored, error) -> {
+        AtomicBoolean ended = new AtomicBoolean();
+        return accepted.<Void>handleAsync((ignored, error) -> {
             try {
                 if (error != null) {
                     String message = cause(error).getMessage();
                     output.presentError(message == null ? "Recovery could not complete." : message);
                 }
             } finally {
-                output.presentRequestComplete();
+                end(ended);
             }
             return null;
-        }, incidentWorker);
+        }, incidentWorker).whenComplete((ignored, failure) -> {
+            // Runs on the completing thread. If the worker rejected the final step, its handler never ran.
+            if (!ended.get()) {
+                endAfterRejection(cause(failure), ended);
+            }
+        });
+    }
+
+    private void endAfterRejection(Throwable rejected, AtomicBoolean ended) {
+        try {
+            output.presentError("Could not complete the recovery request. " + rejected.getMessage());
+        } finally {
+            end(ended);
+        }
+    }
+
+    private void end(AtomicBoolean ended) {
+        if (ended.compareAndSet(false, true)) {
+            output.presentRequestComplete();
+        }
     }
 
     private static CompletableFuture<Void> done() {
