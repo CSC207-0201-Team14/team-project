@@ -21,6 +21,7 @@ public final class MonitoringViewModel {
     public static final String HEALTH = "health";
     public static final String FILTER = "filter";
     public static final String ERROR = "error";
+    public static final String START_RESULT = "startResult";
 
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
     private final Map<UUID, List<HealthCheckResult>> results = new HashMap<>();
@@ -28,6 +29,17 @@ public final class MonitoringViewModel {
     private UUID selectedServiceId;
     private HistoryFilter historyFilter = HistoryFilter.ALL;
     private String errorMessage = "";
+    private String startSummary = "";
+    private List<String> startFailures = List.of();
+
+    public String getStartSummary() { return startSummary; }
+    public List<String> getStartFailures() { return startFailures; }
+
+    public void showStartResult(String summary, List<String> failures) {
+        startSummary = Objects.requireNonNull(summary, "summary");
+        startFailures = List.copyOf(failures);
+        changes.firePropertyChange(START_RESULT, null, startSummary);
+    }
 
     public void selectService(UUID serviceId) {
         selectedServiceId = serviceId;

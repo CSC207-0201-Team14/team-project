@@ -10,4 +10,7 @@ public interface MonitoringOutputBoundary {
     void presentHealth(ServiceHealth health);
 
     void presentError(String message);
+
+    /** Reports one complete batch-start outcome; every output adapter must explicitly handle it. */
+    void presentStartResult(MonitoringStartResult result);
 }

@@ -38,6 +38,16 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
     public synchronized void checkOnce(Service service) {
         Objects.requireNonNull(service, "service");
 
+        try {
+            checkAndPresent(service);
+        } catch (RuntimeException exception) {
+            output.presentError("Check could not complete: " + MonitoringErrors.describe(exception));
+        }
+    }
+
+    /** Both one-off and scheduled checks report failures through the use case's output boundary. */
+    private void checkAndPresent(Service service) {
+
         retryPendingFailures();
 
         HealthCheckResult result = checker.check(service);
@@ -46,7 +56,7 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
             store.save(result);
         } catch (ObservationStoreException exception) {
             output.presentError(
-                    "Could not save health check result: " + exception.getMessage()
+                    "Could not save health check result: " + MonitoringErrors.describe(exception)
             );
             return;
         }
@@ -59,7 +69,7 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
             evaluation = history.evaluate(service, result, store);
         } catch (ObservationStoreException exception) {
             output.presentError(
-                    "Could not read health check history: " + exception.getMessage()
+                    "Could not read health check history: " + MonitoringErrors.describe(exception)
             );
             return;
         }
@@ -99,7 +109,7 @@ public final class MonitoringInteractor implements MonitoringInputBoundary {
                     "Could not deliver failure event "
                             + event.getId()
                             + ": "
-                            + exception.getMessage()
+                            + MonitoringErrors.describe(exception)
             );
             return false;
         }

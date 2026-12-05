@@ -74,6 +74,7 @@ public final class FailureDeliveryChecks {
         };
 
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) {
             }
@@ -190,6 +191,7 @@ public final class FailureDeliveryChecks {
         List<ServiceHealth> healthUpdates = new ArrayList<>();
 
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) {
             }

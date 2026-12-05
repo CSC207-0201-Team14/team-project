@@ -15,6 +15,7 @@ import use_case.investigate_incident.IncidentDetails;
 import use_case.investigate_incident.IncidentOutputBoundary;
 import use_case.investigate_incident.IncidentSummary;
 import use_case.monitor_service_health.MonitoringOutputBoundary;
+import use_case.monitor_service_health.MonitoringStartResult;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -231,6 +232,7 @@ public final class HttpMonitoringWiringChecks {
     }
 
     private static final class Output implements MonitoringOutputBoundary, IncidentOutputBoundary {
+        @Override public void presentStartResult(MonitoringStartResult result) { }
         private final List<HealthCheckResult> checks = new CopyOnWriteArrayList<>();
         private final List<ServiceHealth> health = new CopyOnWriteArrayList<>();
         private final List<UUID> processed = new CopyOnWriteArrayList<>();

@@ -43,6 +43,7 @@ public final class MonitoringSessionChecks {
         List<String> errors = new ArrayList<>();
 
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) {
                 throw new AssertionError(
@@ -138,6 +139,7 @@ public final class MonitoringSessionChecks {
             return () -> { };
         };
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) { }
 
@@ -158,6 +160,9 @@ public final class MonitoringSessionChecks {
                 "A rejected service must not stop scheduling later services");
         require(batch.getAlreadyRunningCount() == 2 && batch.getFailedCount() == 1,
                 "The result distinguishes existing sessions, duplicate IDs and scheduling failures");
+        require(batch.getFailures().get(0).getService().getId().equals(rejected.getId())
+                        && batch.getFailures().get(0).getReason().equals("Simulated scheduling failure"),
+                "The failed target and scheduling reason must survive in the batch result");
         require(scheduled.equals(List.of(Duration.ofSeconds(2), Duration.ofSeconds(3), Duration.ofSeconds(4),
                         Duration.ofSeconds(5))),
                 "Each successful service is scheduled once, with its own interval");
