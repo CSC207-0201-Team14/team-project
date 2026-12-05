@@ -1,10 +1,11 @@
-package use_case.configure_monitored_system;
+package interface_adapter.configure_monitored_system;
 
 import entity.Dependency;
 import entity.MonitoredSystem;
 import entity.MonitoringPolicy;
 import entity.MonitoringTarget;
 import entity.Service;
+import use_case.configure_monitored_system.ServiceInput;
 
 import java.math.BigDecimal;
 import java.net.URI;

@@ -5,8 +5,9 @@ import app.DemoConfigurationChecks;
 import data_access.configuration.JsonConfigurationFormatChecks;
 import data_access.configuration.JsonConfigurationRepositoryChecks;
 import entity.ConfigurationDomainChecks;
-import interface_adapter.configuration.ConfigurationControllerChecks;
-import interface_adapter.configuration.ConfigurationPresenterChecks;
+import interface_adapter.configure_monitored_system.ConfigurationControllerChecks;
+import interface_adapter.configure_monitored_system.ConfigurationDraftChecks;
+import interface_adapter.configure_monitored_system.ConfigurationPresenterChecks;
 import view.ConfigurationEditorChecks;
 
 /** Runs UC1's headless domain, adapter, and integration checks from the repository root. */
@@ -21,6 +22,7 @@ public final class ConfigurationCheckSuite {
         JsonConfigurationRepositoryChecks.main(args);
         JsonConfigurationFormatChecks.main(args);
         ConfigurationControllerChecks.main(args);
+        ConfigurationDraftChecks.main(args);
         ConfigurationPresenterChecks.main(args);
         ConfigurationEditorChecks.main(args);
         ConfigurationSharingChecks.main(args);

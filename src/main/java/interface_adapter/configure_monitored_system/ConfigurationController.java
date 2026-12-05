@@ -1,4 +1,4 @@
-package interface_adapter.configuration;
+package interface_adapter.configure_monitored_system;
 
 import use_case.configure_monitored_system.ConfigurationInput;
 import use_case.configure_monitored_system.ConfigurationInputBoundary;
