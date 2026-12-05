@@ -135,7 +135,7 @@ public final class ConfigurationSharingChecks {
             IncidentViewModel incidentModel = new IncidentViewModel();
             RecoveryViewModel recoveryModel = new RecoveryViewModel();
             // No recovery actions are invoked in this check.
-            RecoveryController recoveryController = new RecoveryController(null, recoveryModel,
+            RecoveryController recoveryController = new RecoveryController(null,
                     SwingUtilities::invokeLater);
             IncidentView incidents = new IncidentView(incidentModel, recoveryController, recoveryModel);
             incidents.connect(new InvestigateIncidentController(incidentRequests));

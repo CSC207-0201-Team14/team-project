@@ -2,8 +2,8 @@ package data_access.docker;
 
 import com.github.dockerjava.httpclient5.ApacheDockerHttpClient;
 import com.sun.net.httpserver.HttpServer;
-import use_case.recover_service.ContainerAccessException;
-import use_case.recover_service.ContainerAccessException.Kind;
+import use_case.recover_service.ContainerOperationException;
+import use_case.recover_service.ContainerOperationException.Kind;
 import use_case.recover_service.ContainerState;
 
 import java.io.IOException;
@@ -147,7 +147,7 @@ public final class DockerEngineInspectorChecks {
     private static String expectRecoveryFailure(Runnable action, Kind kind) {
         try {
             action.run();
-        } catch (ContainerAccessException exception) {
+        } catch (ContainerOperationException exception) {
             require(exception.getKind() == kind, "Expected " + kind + " but saw " + exception.getKind());
             return exception.getMessage();
         }

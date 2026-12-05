@@ -19,8 +19,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -73,7 +75,68 @@ public final class RecoveryInteractorChecks {
         asynchronousRecoveryPreservesIncidentUpdates();
         interruptedResultSurvivesRestart();
         persistedRecoverySurvivesRestart();
+        everyRequestEndsWithOneCompletion();
+        rejectedSubmissionIsPresentedAndCompleted();
+        failingPresenterStillCompletesTheRequest();
+        rejectedFinalStepStillCompletesBeforeTheRequestEnds();
         System.out.println("UC4 recovery interactor checks passed");
+    }
+
+    private static void everyRequestEndsWithOneCompletion() {
+        Fixture f = new Fixture();
+        f.preview();
+        check(f.output.completions == 1 && f.output.previews.size() == 1, "A preview ends with one completion");
+        f.confirm();
+        check(f.output.completions == 2 && f.output.attempts.size() == 1 && f.output.verifications.size() == 1,
+                "Execution and the verification it starts belong to one request with one completion");
+        f.interactor.verifyResolution(f.incident.getId());
+        f.interactor.loadHistory(f.incident.getId());
+        f.interactor.previewRecovery(f.incident.getId(), UUID.randomUUID());
+        check(f.output.completions == 5 && f.output.errors.size() == 1,
+                "Verification, history and a rejected preview each end with exactly one completion");
+    }
+
+    private static void rejectedSubmissionIsPresentedAndCompleted() {
+        Fixture f = new Fixture();
+        RecoveryInteractor stopped = f.interactor(f.incidents, f.records, command -> {
+            throw new RejectedExecutionException("incident worker stopped");
+        }, Runnable::run);
+        boolean returned = stopped.previewRecovery(f.incident.getId(), f.dbAction().getId())
+                .toCompletableFuture().isDone();
+        check(returned && f.output.completions == 1
+                        && only(f.output.errors).equals("Could not complete the recovery request. incident worker stopped"),
+                "A rejected submission is presented through the output boundary and still completes once");
+        check(f.containers.inspections == 0, "A rejected submission runs nothing");
+    }
+
+    /** The worker accepts the request but has stopped by the time the request's final step is submitted. */
+    private static void rejectedFinalStepStillCompletesBeforeTheRequestEnds() {
+        Fixture f = new Fixture();
+        Queue<Runnable> accepted = new ArrayDeque<>();
+        RecoveryInteractor stopping = f.interactor(f.incidents, f.records, command -> {
+            if (!accepted.isEmpty() || f.output.histories > 0) {
+                throw new RejectedExecutionException("incident worker stopped");
+            }
+            accepted.add(command);
+        }, Runnable::run);
+        CompletableFuture<Void> request = stopping.loadHistory(f.incident.getId()).toCompletableFuture();
+        f.output.watched = request;
+        accepted.remove().run();
+        check(f.output.histories == 1, "The accepted work ran and presented its history");
+        check(request.isDone() && f.output.completions == 1
+                        && only(f.output.errors).equals("Could not complete the recovery request. incident worker stopped"),
+                "A rejected final step is presented and still ends the request exactly once");
+        check(f.output.completedWhileRequestPending,
+                "The batch is completed before the request ends, so the next request cannot join it");
+    }
+
+    private static void failingPresenterStillCompletesTheRequest() {
+        Fixture f = new Fixture();
+        f.output.failure = new IllegalStateException("view model unavailable");
+        boolean failed = f.interactor.previewRecovery(f.incident.getId(), f.dbAction().getId())
+                .toCompletableFuture().isCompletedExceptionally();
+        check(failed && f.output.completions == 1,
+                "A presenter that throws, even while reporting the error, still ends its request once");
     }
 
     private static void rejectsUnconfirmedRequests() {
@@ -121,7 +184,7 @@ public final class RecoveryInteractorChecks {
         Fixture f = new Fixture();
         f.containers.state = new ContainerState(ContainerState.Status.EXITED, false);
         f.interactor.previewRecovery(f.incident.getId(), f.dbAction().getId());
-        RecoveryPreview preview = only(f.output.previews);
+        RecoveryProposal preview = only(f.output.previews);
         check(preview.getContainerId().equals("db-container") && preview.getServiceName().equals("DB")
                 && preview.getDecision().getOperation().equals(Optional.of(RecoveryOperation.START))
                 && preview.getState().getStatus() == ContainerState.Status.EXITED,
@@ -130,7 +193,7 @@ public final class RecoveryInteractorChecks {
 
         f.containers.state = new ContainerState(ContainerState.Status.RESTARTING, false);
         f.interactor.previewRecovery(f.incident.getId(), f.dbAction().getId());
-        RecoveryPreview unsuitable = f.output.previews.get(1);
+        RecoveryProposal unsuitable = f.output.previews.get(1);
         check(!unsuitable.getDecision().isSupported() && !unsuitable.getManualSteps().isEmpty(),
                 "An unsuitable state previews the manual steps instead of an operation");
     }
@@ -159,7 +222,7 @@ public final class RecoveryInteractorChecks {
         f.configuration = ConfigurationSnapshot.available(
                 new MonitoredSystem(f.systemId, "Shop", "", List.of(f.api, updated), List.of(f.edge)));
         f.interactor.executeRecovery(original);
-        RecoveryPreview refreshed = f.output.previews.get(1);
+        RecoveryProposal refreshed = f.output.previews.get(1);
         check(refreshed.getContainerId().equals("new-db") && f.containers.operations.isEmpty(),
                 "An edited Docker target refreshes the preview even when the action ID stays the same");
 
@@ -198,8 +261,8 @@ public final class RecoveryInteractorChecks {
 
     private static void permissionDeniedIsRecordedAndIncidentStaysUnresolved() {
         Fixture f = new Fixture();
-        f.containers.operationFailure = new ContainerAccessException(
-                ContainerAccessException.Kind.PERMISSION_DENIED, "permission denied");
+        f.containers.operationFailure = new ContainerOperationException(
+                ContainerOperationException.Kind.PERMISSION_DENIED, "permission denied");
         f.confirm();
         RecoveryAttempt attempt = only(f.output.attempts).getAttempt();
         check(attempt.getOutcome() == RecoveryAttempt.Outcome.PERMISSION_DENIED
@@ -219,7 +282,7 @@ public final class RecoveryInteractorChecks {
 
     private static void failedOperationIsRecorded() {
         Fixture f = new Fixture();
-        f.containers.operationFailure = new ContainerAccessException(ContainerAccessException.Kind.FAILED, "boom");
+        f.containers.operationFailure = new ContainerOperationException(ContainerOperationException.Kind.FAILED, "boom");
         f.confirm();
         check(only(f.output.attempts).getAttempt().getOutcome() == RecoveryAttempt.Outcome.FAILED,
                 "A failed operation is recorded as failed");
@@ -231,8 +294,8 @@ public final class RecoveryInteractorChecks {
                 "An unexpected exception during dispatch cannot establish the outcome");
 
         Fixture timeout = new Fixture();
-        timeout.containers.operationFailure = new ContainerAccessException(
-                ContainerAccessException.Kind.UNKNOWN_OUTCOME, "Timed out waiting for Docker");
+        timeout.containers.operationFailure = new ContainerOperationException(
+                ContainerOperationException.Kind.UNKNOWN_OUTCOME, "Timed out waiting for Docker");
         timeout.confirm();
         IncidentRecoveryRecord uncertain = timeout.records.stored.get(timeout.incident.getId());
         check(only(uncertain.getAttempts()).getOutcome() == RecoveryAttempt.Outcome.UNKNOWN
@@ -243,8 +306,8 @@ public final class RecoveryInteractorChecks {
     private static void unavailableEngineIsRecordedWithoutOperation() {
         Fixture f = new Fixture();
         f.preview();
-        f.containers.inspectFailure = new ContainerAccessException(
-                ContainerAccessException.Kind.UNAVAILABLE, "engine unreachable");
+        f.containers.inspectFailure = new ContainerOperationException(
+                ContainerOperationException.Kind.UNAVAILABLE, "engine unreachable");
         f.confirm();
         RecoveryAttemptResult result = only(f.output.attempts);
         check(result.getAttempt().getOutcome() == RecoveryAttempt.Outcome.FAILED
@@ -393,7 +456,7 @@ public final class RecoveryInteractorChecks {
                         .map(RecoveryAction::getTargetServiceId).collect(Collectors.toList()).equals(List.of(f.api.getId())),
                 "The incident recommendation query skips the recovered DB and promotes the failing API");
         f.interactor.previewRecovery(f.incident.getId(), apiAction.getId());
-        RecoveryPreview preview = only(f.output.previews);
+        RecoveryProposal preview = only(f.output.previews);
         check(preview.getContainerId().equals("api-container")
                         && preview.getDecision().getOperation().equals(Optional.of(RecoveryOperation.RESTART)),
                 "Once DB has recovered, the still-failing API is offered for recovery");
@@ -630,7 +693,7 @@ public final class RecoveryInteractorChecks {
                 preview();
             }
             if (!output.previews.isEmpty()) {
-                RecoveryPreview preview = output.previews.remove(output.previews.size() - 1);
+                RecoveryProposal preview = output.previews.remove(output.previews.size() - 1);
                 interactor.executeRecovery(new RecoveryRequest(preview));
             }
         }
@@ -672,8 +735,8 @@ public final class RecoveryInteractorChecks {
 
     private static final class FakeContainers implements ContainerStateReader, ContainerOperator {
         ContainerState state = new ContainerState(ContainerState.Status.RUNNING, false);
-        ContainerAccessException inspectFailure;
-        ContainerAccessException operationFailure;
+        ContainerOperationException inspectFailure;
+        ContainerOperationException operationFailure;
         RuntimeException unexpectedFailure;
         int inspections;
         String identity;
@@ -770,15 +833,27 @@ public final class RecoveryInteractorChecks {
     }
 
     private static final class RecordingOutput implements RecoveryOutputBoundary {
-        final List<RecoveryPreview> previews = new ArrayList<>();
+        final List<RecoveryProposal> previews = new ArrayList<>();
         final List<RecoveryAttemptResult> attempts = new ArrayList<>();
         final List<ManualRecoveryGuidance> manual = new ArrayList<>();
         final List<VerificationResult> verifications = new ArrayList<>();
         final List<ResolutionResult> resolutions = new ArrayList<>();
         final List<String> errors = new ArrayList<>();
+        int completions;
+        int histories;
+        /** When set, records whether the batch ended while this request was still pending. */
+        CompletableFuture<Void> watched;
+        boolean completedWhileRequestPending;
+        /** When set, previews and errors throw it, as a broken presenter would. */
+        RuntimeException failure;
 
         @Override
-        public void presentPreview(RecoveryPreview preview) { previews.add(preview); }
+        public void presentPreview(RecoveryProposal preview) {
+            if (failure != null) {
+                throw failure;
+            }
+            previews.add(preview);
+        }
 
         @Override
         public void presentAttempt(RecoveryAttemptResult result) { attempts.add(result); }
@@ -793,10 +868,23 @@ public final class RecoveryInteractorChecks {
         public void presentResolved(ResolutionResult result) { resolutions.add(result); }
 
         @Override
-        public void presentHistory(IncidentRecoveryRecord record) { }
+        public void presentHistory(IncidentRecoveryRecord record) { histories++; }
 
         @Override
-        public void presentError(String message) { errors.add(message); }
+        public void presentError(String message) {
+            if (failure != null) {
+                throw failure;
+            }
+            errors.add(message);
+        }
+
+        @Override
+        public void presentRequestComplete() {
+            completions++;
+            if (watched != null) {
+                completedWhileRequestPending = !watched.isDone();
+            }
+        }
     }
 
     private static final class MutableClock extends Clock {

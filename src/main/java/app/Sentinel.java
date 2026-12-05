@@ -91,6 +91,7 @@ public final class Sentinel implements AutoCloseable {
     private final ConfigurationRepositoryReader configurationReader;
     private final VerifiedRecoveryRecommendations recommendations;
     private RecoveryController recoveryController;
+    private RecoveryViewModel recoveryModel;
     private MonitoringApplication monitoring;
     private final AtomicBoolean closed = new AtomicBoolean();
 
@@ -116,13 +117,13 @@ public final class Sentinel implements AutoCloseable {
         ConfigurationView configurationView = new ConfigurationView(configurationModel);
 
         IncidentViewModel incidentViewModel = new IncidentViewModel();
-        RecoveryViewModel recoveryModel = new RecoveryViewModel();
+        recoveryModel = new RecoveryViewModel();
         RecoveryPresenter recoveryPresenter = new RecoveryPresenter(recoveryModel);
         DockerRecoveryGateway dockerRecovery = new DockerRecoveryGateway(dockerInspector, Duration.ofSeconds(10));
         RecoveryInteractor recovery = new RecoveryInteractor(incidents, configurationReader, recommendations,
                 dockerRecovery, dockerRecovery, recoveryRecords, observations, new ContainerRecoveryPolicy(),
                 recoveryVerifier, clock, UUID::randomUUID, recoveryPresenter, incidentWorker, dockerWorker);
-        recoveryController = new RecoveryController(recovery, recoveryModel, SwingUtilities::invokeLater);
+        recoveryController = new RecoveryController(recovery, SwingUtilities::invokeLater);
         IncidentView incidentView = new IncidentView(incidentViewModel, recoveryController, recoveryModel);
         MonitoringViewModel monitoringViewModel = new MonitoringViewModel();
         MonitoringPresenter monitoringPresenter = new MonitoringPresenter(monitoringViewModel);
@@ -222,6 +223,9 @@ public final class Sentinel implements AutoCloseable {
         monitoringScheduler.close();
         CompletionStage<Void> recoveryDrained = recoveryController == null
                 ? CompletableFuture.completedFuture(null) : recoveryController.stopAccepting();
+        if (recoveryModel != null) {
+            recoveryModel.close();
+        }
         // In-flight monitoring may deliver incidents and accepted recovery may still save its outcome.
         // Keep the shared worker open for both while draining away from the EDT.
         Runnable shutdown = () -> {

@@ -1,6 +1,6 @@
 package interface_adapter.recover_service;
 
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 
@@ -10,9 +10,10 @@ public final class RecoveryViewModel {
 
     private final PropertyChangeSupport changes = new PropertyChangeSupport(this);
     private final StringBuilder pendingText = new StringBuilder();
-    private RecoveryPreview pendingPreview;
+    private RecoveryProposal pendingProposal;
     private String text = "";
-    private RecoveryPreview preview;
+    private RecoveryProposal proposal;
+    private volatile boolean closed;
 
     public void addPropertyChangeListener(PropertyChangeListener listener) {
         changes.addPropertyChangeListener(listener);
@@ -22,8 +23,13 @@ public final class RecoveryViewModel {
         changes.removePropertyChangeListener(listener);
     }
 
-    // Workers append before their completion stage finishes. The controller admits the
-    // next request only after this request's output has been transferred on the EDT.
+    /** Called on the EDT when the UI closes. Output still arriving from accepted work is discarded. */
+    public void close() {
+        closed = true;
+    }
+
+    // Workers append before their request completes. The controller admits the next request only after
+    // the presenter's publish for this request has run on the EDT.
     void append(String line) {
         if (pendingText.length() > 0) {
             pendingText.append('\n');
@@ -31,18 +37,23 @@ public final class RecoveryViewModel {
         pendingText.append(line);
     }
 
-    void setPendingPreview(RecoveryPreview current) {
-        pendingPreview = current;
+    void setPendingProposal(RecoveryProposal current) {
+        pendingProposal = current;
     }
 
     void publish() {
-        text = pendingText.toString();
-        preview = pendingPreview;
+        String published = pendingText.toString();
+        RecoveryProposal publishedProposal = pendingProposal;
         pendingText.setLength(0);
-        pendingPreview = null;
+        pendingProposal = null;
+        if (closed) {
+            return;
+        }
+        text = published;
+        proposal = publishedProposal;
         changes.firePropertyChange(RESULT, null, text);
     }
 
     public String text() { return text; }
-    public RecoveryPreview preview() { return preview; }
+    public RecoveryProposal proposal() { return proposal; }
 }

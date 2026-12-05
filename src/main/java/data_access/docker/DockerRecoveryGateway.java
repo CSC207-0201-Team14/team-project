@@ -1,7 +1,7 @@
 package data_access.docker;
 
 import com.github.dockerjava.transport.DockerHttpClient;
-import use_case.recover_service.ContainerAccessException;
+import use_case.recover_service.ContainerOperationException;
 import use_case.recover_service.ContainerOperator;
 import use_case.recover_service.ContainerState;
 import use_case.recover_service.ContainerStateReader;
@@ -13,10 +13,10 @@ import java.util.Objects;
 
 import static data_access.docker.DockerEngineInspector.containerPath;
 import static data_access.docker.DockerEngineInspector.requirePermission;
-import static use_case.recover_service.ContainerAccessException.Kind.FAILED;
-import static use_case.recover_service.ContainerAccessException.Kind.PERMISSION_DENIED;
-import static use_case.recover_service.ContainerAccessException.Kind.UNAVAILABLE;
-import static use_case.recover_service.ContainerAccessException.Kind.UNKNOWN_OUTCOME;
+import static use_case.recover_service.ContainerOperationException.Kind.FAILED;
+import static use_case.recover_service.ContainerOperationException.Kind.PERMISSION_DENIED;
+import static use_case.recover_service.ContainerOperationException.Kind.UNAVAILABLE;
+import static use_case.recover_service.ContainerOperationException.Kind.UNKNOWN_OUTCOME;
 
 /** Adapts PR #13's Engine client to the recovery ports. */
 public final class DockerRecoveryGateway implements ContainerStateReader, ContainerOperator {
@@ -47,9 +47,9 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
             return new ContainerState(ContainerState.Status.valueOf(result.getState().name()),
                     result.isOomKilled(), result.getContainerId().orElse(null));
         } catch (DockerEngineInspector.DockerPermissionException exception) {
-            throw new ContainerAccessException(PERMISSION_DENIED, exception.getMessage(), exception);
+            throw new ContainerOperationException(PERMISSION_DENIED, exception.getMessage(), exception);
         } catch (IOException exception) {
-            throw new ContainerAccessException(UNAVAILABLE, exception.getMessage(), exception);
+            throw new ContainerOperationException(UNAVAILABLE, exception.getMessage(), exception);
         }
     }
 
@@ -81,7 +81,7 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
         try {
             transport = transports.open(timeout);
         } catch (IOException | RuntimeException exception) {
-            throw new ContainerAccessException(UNAVAILABLE, "Could not open Docker transport: " + exception.getMessage(), exception);
+            throw new ContainerOperationException(UNAVAILABLE, "Could not open Docker transport: " + exception.getMessage(), exception);
         }
         // Docker rejects a streamed START. A repeated START on a running container returns 304.
         try (DockerHttpClient client = transport;
@@ -92,13 +92,13 @@ public final class DockerRecoveryGateway implements ContainerStateReader, Contai
                 return;
             }
             String detail = status == 404 ? "Container was not found" : "Docker Engine rejected " + operation;
-            throw new ContainerAccessException(FAILED, detail + " (HTTP " + status + ")");
+            throw new ContainerOperationException(FAILED, detail + " (HTTP " + status + ")");
         } catch (DockerEngineInspector.DockerPermissionException exception) {
-            throw new ContainerAccessException(PERMISSION_DENIED, exception.getMessage(), exception);
-        } catch (ContainerAccessException exception) {
+            throw new ContainerOperationException(PERMISSION_DENIED, exception.getMessage(), exception);
+        } catch (ContainerOperationException exception) {
             throw exception;
         } catch (IOException | RuntimeException exception) {
-            throw new ContainerAccessException(UNKNOWN_OUTCOME,
+            throw new ContainerOperationException(UNKNOWN_OUTCOME,
                     "The result is uncertain because Docker did not complete the request: " + exception.getMessage(),
                     exception);
         }

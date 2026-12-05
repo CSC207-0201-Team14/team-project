@@ -105,7 +105,7 @@ public final class SentinelWindowLayoutChecks {
             history = children(monitor, JTable.class).get(0);
             var recoveryModel = new RecoveryViewModel();
             var incidents = new IncidentView(new IncidentViewModel(),
-                    new RecoveryController(null, recoveryModel, SwingUtilities::invokeLater), recoveryModel);
+                    new RecoveryController(null, SwingUtilities::invokeLater), recoveryModel);
 
             window = new SentinelWindow(configure, monitor, incidents, () -> true, () -> { });
             window.setVisible(true);

@@ -4,7 +4,7 @@ import interface_adapter.investigate_incident.IncidentDetailsState;
 import interface_adapter.investigate_incident.IncidentDetailsState.RecoveryChoice;
 import interface_adapter.recover_service.RecoveryController;
 import interface_adapter.recover_service.RecoveryViewModel;
-import use_case.recover_service.RecoveryPreview;
+import use_case.recover_service.RecoveryProposal;
 
 import javax.swing.BoxLayout;
 import javax.swing.JLabel;
@@ -34,7 +34,7 @@ final class RecoveryPanel extends JPanel {
 
     private UUID incidentId;
     private long selection;
-    private RecoveryPreview preview;
+    private RecoveryProposal proposal;
     private long requestedSelection;
     private boolean refreshAfterRequest;
     private boolean unresolved;
@@ -63,7 +63,7 @@ final class RecoveryPanel extends JPanel {
 
         recommendations.addActionListener(event -> {
             if (!updatingChoices) {
-                preview = null;
+                proposal = null;
                 result.setText("");
                 updateButtons();
             }
@@ -114,7 +114,7 @@ final class RecoveryPanel extends JPanel {
         selection++;
         incidentId = id;
         unresolved = false;
-        preview = null;
+        proposal = null;
         result.setText("");
         note.setText("");
         recommendations.removeAllItems();
@@ -134,20 +134,20 @@ final class RecoveryPanel extends JPanel {
                     .ifPresent(recommendations::setSelectedItem);
         }
         updatingChoices = false;
-        if (preview != null && !matchesCurrentChoice(preview)) {
-            preview = null;
+        if (proposal != null && !matchesCurrentChoice(proposal)) {
+            proposal = null;
             result.setText("");
         }
         updateButtons();
     }
 
-    private boolean matchesCurrentChoice(RecoveryPreview candidate) {
+    private boolean matchesCurrentChoice(RecoveryProposal candidate) {
         RecoveryChoice current = (RecoveryChoice) recommendations.getSelectedItem();
         return unresolved && current != null && current.id().equals(candidate.getAction().getId());
     }
 
     private void confirm() {
-        RecoveryPreview approved = preview;
+        RecoveryProposal approved = proposal;
         if (approved == null) {
             return;
         }
@@ -156,7 +156,7 @@ final class RecoveryPanel extends JPanel {
         int choice = JOptionPane.showConfirmDialog(this,
                 approved.getDecision().getOperation().orElseThrow() + " " + target + "?",
                 "Confirm Docker recovery", JOptionPane.OK_CANCEL_OPTION, JOptionPane.WARNING_MESSAGE);
-        if (choice == JOptionPane.OK_OPTION && currentSelection == selection && preview == approved && unresolved) {
+        if (choice == JOptionPane.OK_OPTION && currentSelection == selection && proposal == approved && unresolved) {
             start(() -> controller.confirm(approved), true);
         }
     }
@@ -164,7 +164,7 @@ final class RecoveryPanel extends JPanel {
     private void start(Runnable operation, boolean refresh) {
         requestedSelection = selection;
         refreshAfterRequest = refresh;
-        preview = null;
+        proposal = null;
         busy = true;
         result.setText("Working...");
         updateButtons();
@@ -174,12 +174,12 @@ final class RecoveryPanel extends JPanel {
     private void showResult(RecoveryViewModel state) {
         busy = false;
         if (selection == requestedSelection) {
-            RecoveryPreview candidate = state.preview();
+            RecoveryProposal candidate = state.proposal();
             if (candidate == null || matchesCurrentChoice(candidate)) {
-                preview = candidate;
+                proposal = candidate;
                 result.setText(state.text());
             } else {
-                preview = null;
+                proposal = null;
                 result.setText("");
             }
             if (refreshAfterRequest) {
@@ -192,7 +192,7 @@ final class RecoveryPanel extends JPanel {
     private void updateButtons() {
         recommendations.setEnabled(!busy && unresolved && recommendations.getItemCount() > 0);
         previewButton.setEnabled(recommendations.isEnabled());
-        confirmButton.setEnabled(!busy && unresolved && preview != null);
+        confirmButton.setEnabled(!busy && unresolved && proposal != null);
         manualButton.setEnabled(!busy && unresolved);
         verifyButton.setEnabled(!busy && unresolved);
         historyButton.setEnabled(!busy && incidentId != null);
