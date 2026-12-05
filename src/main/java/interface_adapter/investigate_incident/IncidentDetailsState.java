@@ -9,7 +9,13 @@ import java.util.stream.Collectors;
  * Display text for one opened incident, one field per section of the details panel.
  * The presenter writes every section, including what is unknown or unavailable, so the view only lays it out.
  * Ten sections are plain strings, so a positional constructor would let two of them be swapped without a
- * compile error; {@link Builder} names each section instead. A section that is never set stays empty.
+ * compile error; {@link Builder} names each section instead.
+ * <p>
+ * A section that is never set stays empty, so view tests can set only the sections they need. The presenter
+ * must still set every section; IncidentPresenterChecks verifies that, because the compiler no longer does.
+ * Empty text is allowed here because this is display data and an empty section is a valid display.
+ * DiagnosticFinding and Incident keep their constructors instead: a missing value there breaks a domain
+ * invariant, so it must be rejected rather than defaulted.
  */
 public final class IncidentDetailsState {
     private final UUID incidentId;
