@@ -558,6 +558,19 @@ The Swing checks can run headlessly, apart from `SentinelWindowLayoutChecks`, wh
 window to test minimum-size layout and scrolling. The sample Docker workload is used
 for the [manual end-to-end demo](demo-system/README.md).
 
+### Check code style
+
+Checkstyle checks the main and test sources against [`config/checkstyle/checkstyle.xml`](config/checkstyle/checkstyle.xml).
+The rules follow Google Java Style, adapted to this repository: 4-space indentation, 120-character lines,
+snake_case package segments, and one-line accessors. Every rule reports a warning, so the build never fails.
+
+```sh
+mvn checkstyle:check
+```
+
+The command prints each violation with its file, line, and rule, then the total count. The same
+configuration works in IntelliJ through the CheckStyle-IDEA plugin.
+
 ## Architecture Guides
 
 - [UC1 — Configure a Monitored System](docs/uc1-configure-monitored-system.md)
