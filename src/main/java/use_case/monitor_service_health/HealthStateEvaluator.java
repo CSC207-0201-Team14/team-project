@@ -97,6 +97,9 @@ public final class HealthStateEvaluator {
                         status = HealthStatus.UNKNOWN;
                         latestFailure = null;
                         break;
+                    default:
+                        throw new IllegalStateException(
+                                "Unsupported health check outcome: " + result.getOutcome());
                 }
                 latest = result;
             }

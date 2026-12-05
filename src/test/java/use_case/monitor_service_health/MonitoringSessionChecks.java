@@ -15,18 +15,13 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class MonitoringSessionChecks {
 
     public static void main(String[] args) {
-        Service service = new Service(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                "Test service",
-                MonitoringTarget.http(URI.create("http://localhost/health")),
-                new MonitoringPolicy(
-                        Duration.ofSeconds(10),
-                        Duration.ofSeconds(2),
-                        3,
-                        2
-                )
-        );
+        checksSingleSessionLifecycle();
+        startsBatchAndKeepsGoingAfterARejection();
+        System.out.println("MonitoringSessionChecks passed");
+    }
+
+    private static void checksSingleSessionLifecycle() {
+        Service service = testService();
 
         AtomicInteger attempts = new AtomicInteger();
 
@@ -42,24 +37,7 @@ public final class MonitoringSessionChecks {
         FakeScheduler scheduler = new FakeScheduler();
         List<String> errors = new ArrayList<>();
 
-        MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
-            @Override public void presentStartResult(MonitoringStartResult result) { }
-            @Override
-            public void presentCheckResult(HealthCheckResult result) {
-                throw new AssertionError(
-                        "Check results should come from the single-check use case"
-                );
-            }
-
-            @Override
-            public void presentError(String message) {
-                errors.add(message);
-            }
-
-            @Override
-            public void presentHealth(entity.ServiceHealth health) {
-            }
-        };
+        MonitoringOutputBoundary output = sessionOutput(errors);
 
         MonitoringSessionInteractor session =
                 new MonitoringSessionInteractor(monitoring, scheduler, output);
@@ -115,9 +93,45 @@ public final class MonitoringSessionChecks {
 
         session.stopMonitoring(service.getId());
         session.stopAll();
+    }
 
-        startsBatchAndKeepsGoingAfterARejection();
-        System.out.println("MonitoringSessionChecks passed");
+    private static Service testService() {
+        return new Service(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Test service",
+                MonitoringTarget.http(URI.create("http://localhost/health")),
+                new MonitoringPolicy(
+                        Duration.ofSeconds(10),
+                        Duration.ofSeconds(2),
+                        3,
+                        2
+                )
+        );
+    }
+
+    private static MonitoringOutputBoundary sessionOutput(List<String> errors) {
+        return new MonitoringOutputBoundary() {
+            @Override
+            public void presentStartResult(MonitoringStartResult result) {
+            }
+
+            @Override
+            public void presentCheckResult(HealthCheckResult result) {
+                throw new AssertionError(
+                        "Check results should come from the single-check use case"
+                );
+            }
+
+            @Override
+            public void presentError(String message) {
+                errors.add(message);
+            }
+
+            @Override
+            public void presentHealth(entity.ServiceHealth health) {
+            }
+        };
     }
 
     private static void startsBatchAndKeepsGoingAfterARejection() {
