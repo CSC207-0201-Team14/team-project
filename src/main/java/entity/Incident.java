@@ -27,6 +27,12 @@ public final class Incident {
     private final List<DiagnosticFinding> findingHistory;
     private final List<HealthCheckResult> resolutionEvidence;
 
+    /*
+     * One parameter per field: this private constructor is only reached through open(), restore() and the
+     * lifecycle methods, which check the invariants first, so a Builder would add a second way to create an
+     * incident without adding safety.
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     private Incident(UUID id, UUID systemId, Instant openedAt, Instant investigatingAt, Instant resolvedAt,
                      List<FailureEvent> failures, Set<UUID> potentiallyAffectedServiceIds,
                      List<DiagnosticFinding> activeFindings, List<DiagnosticFinding> findingHistory,
@@ -58,7 +64,10 @@ public final class Incident {
      * Rebuilds a saved incident with its original finding history and resolution evidence.
      * A null transition time means that transition was skipped or has not happened.
      * Active findings are identified by their history IDs and keep the supplied order.
+     * The ten parameters mirror the saved fields one to one, and the only production caller is the
+     * JSON codec, which reads every field; all of them are required, so no Builder is used.
      */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public static Incident restore(UUID id, UUID systemId, Instant openedAt, Instant investigatingAt,
                                    Instant resolvedAt, List<FailureEvent> failures,
                                    Set<UUID> potentiallyAffectedServiceIds, List<UUID> activeFindingIds,

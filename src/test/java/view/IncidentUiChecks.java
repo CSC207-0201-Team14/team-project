@@ -86,8 +86,13 @@ public final class IncidentUiChecks {
     }
 
     private static IncidentDetailsState details(UUID id, String evidence) {
-        return new IncidentDetailsState(id, "Incident details", "Investigating", "", "Suspected cause",
-                "", evidence, "", "", List.of(), "Manual recovery available.", "");
+        return IncidentDetailsState.builder(id)
+                .title("Incident details")
+                .status("Investigating")
+                .suspectedCause("Suspected cause")
+                .evidence(evidence)
+                .recommendationNote("Manual recovery available.")
+                .build();
     }
 
     private static boolean visibleIn(Container root, Component component) {
