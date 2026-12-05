@@ -10,7 +10,6 @@ import use_case.investigate_incident.IncidentOutputBoundary;
 import use_case.investigate_incident.IncidentSummary;
 
 import javax.swing.SwingUtilities;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;

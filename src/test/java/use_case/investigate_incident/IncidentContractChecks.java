@@ -1,7 +1,14 @@
 package use_case.investigate_incident;
 
 import data_access.InMemoryIncidentRepository;
-import entity.*;
+import entity.DiagnosticFinding;
+import entity.FailureEvent;
+import entity.HealthCheckResult;
+import entity.Incident;
+import entity.MonitoredSystem;
+import entity.MonitoringTarget;
+import entity.RecoveryAction;
+import entity.Service;
 import use_case.shared.ConfigurationSnapshot;
 import java.time.Clock;
 import java.time.Instant;
