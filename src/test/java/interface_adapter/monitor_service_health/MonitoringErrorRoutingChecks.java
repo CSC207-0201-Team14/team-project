@@ -50,19 +50,7 @@ public final class MonitoringErrorRoutingChecks {
         CountDownLatch error = new CountDownLatch(1);
         CountDownLatch healthy = new CountDownLatch(1);
         AtomicInteger errorEvents = new AtomicInteger();
-        SwingUtilities.invokeAndWait(() -> {
-            model.selectService(service.getId());
-            model.addPropertyChangeListener(event -> {
-                require(SwingUtilities.isEventDispatchThread(), "Presenter updates must reach the EDT");
-                if (MonitoringViewModel.ERROR.equals(event.getPropertyName())) {
-                    errorEvents.incrementAndGet();
-                    error.countDown();
-                }
-                if (MonitoringViewModel.HEALTH.equals(event.getPropertyName())) {
-                    healthy.countDown();
-                }
-            });
-        });
+        observeEvents(model, service, error, healthy, errorEvents);
         InMemoryObservationStore backing = new InMemoryObservationStore();
         AtomicInteger reads = new AtomicInteger();
         ObservationStore store = new ObservationStore() {
@@ -122,6 +110,23 @@ public final class MonitoringErrorRoutingChecks {
             sessions.stopAll();
             schedulerThread.shutdownNow();
         }
+    }
+
+    private static void observeEvents(MonitoringViewModel model, Service service, CountDownLatch error,
+                                      CountDownLatch healthy, AtomicInteger errorEvents) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            model.selectService(service.getId());
+            model.addPropertyChangeListener(event -> {
+                require(SwingUtilities.isEventDispatchThread(), "Presenter updates must reach the EDT");
+                if (MonitoringViewModel.ERROR.equals(event.getPropertyName())) {
+                    errorEvents.incrementAndGet();
+                    error.countDown();
+                }
+                if (MonitoringViewModel.HEALTH.equals(event.getPropertyName())) {
+                    healthy.countDown();
+                }
+            });
+        });
     }
 
     private static void runCheck(boolean scheduled, Runnable callback, ExecutorService schedulerThread,

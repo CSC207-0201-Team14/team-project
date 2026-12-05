@@ -43,6 +43,7 @@ public final class MonitoringSessionChecks {
         List<String> errors = new ArrayList<>();
 
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) {
                 throw new AssertionError(
@@ -138,6 +139,7 @@ public final class MonitoringSessionChecks {
             return () -> { };
         };
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) { }
 

@@ -283,8 +283,9 @@ list of failed services with their scheduling error explanations. The interactor
 the three counts and the service-name/reason lines, then publishes them through the ViewModel's named
 `START_RESULT` event using its UI executor. The view reads only that display state; it does not import or
 format `MonitoringStartResult`. Failed service details wrap in a read-only text area, and a later batch
-clears obsolete details. Check-only output sinks can use the output port's default no-op summary method;
-the session-aware application presenter overrides it.
+clears obsolete details. `presentStartResult` is a required output-port method, so the compiler catches
+an adapter that omits batch-start handling. Check-only test fakes and the optional benchmark explicitly
+implement an empty handler because those workloads do not display session summaries.
 
 The controller returns no batch output data to the view. It records the exact snapshots that started
 so configuration reconciliation continues to work. The button is available if the selected system has

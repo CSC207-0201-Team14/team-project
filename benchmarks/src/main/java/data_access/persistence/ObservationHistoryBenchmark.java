@@ -7,6 +7,7 @@ import entity.Service;
 import entity.ServiceHealth;
 import use_case.monitor_service_health.MonitoringInteractor;
 import use_case.monitor_service_health.MonitoringOutputBoundary;
+import use_case.monitor_service_health.MonitoringStartResult;
 
 import java.net.URI;
 import java.nio.file.Files;
@@ -85,6 +86,7 @@ public final class ObservationHistoryBenchmark {
             nextTime.put(service.getId(), next);
             return observation(service.getId(), next);
         }, store, new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override public void presentCheckResult(HealthCheckResult result) { }
             @Override public void presentHealth(ServiceHealth health) { }
             @Override public void presentError(String message) { throw new AssertionError(message); }

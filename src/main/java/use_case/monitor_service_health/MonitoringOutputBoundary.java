@@ -11,6 +11,6 @@ public interface MonitoringOutputBoundary {
 
     void presentError(String message);
 
-    /** Session-aware presenters override this; check-only output sinks need no start-summary handling. */
-    default void presentStartResult(MonitoringStartResult result) { }
+    /** Reports one complete batch-start outcome; every output adapter must explicitly handle it. */
+    void presentStartResult(MonitoringStartResult result);
 }

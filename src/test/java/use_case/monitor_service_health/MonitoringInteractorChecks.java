@@ -54,6 +54,7 @@ public final class MonitoringInteractorChecks {
         List<ServiceHealth> healthUpdates = new ArrayList<>();
 
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) {
                 require(result == expected,
@@ -124,6 +125,7 @@ public final class MonitoringInteractorChecks {
         List<String> errors = new ArrayList<>();
 
         MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
+            @Override public void presentStartResult(MonitoringStartResult result) { }
             @Override
             public void presentCheckResult(HealthCheckResult result) {
                 throw new AssertionError(
