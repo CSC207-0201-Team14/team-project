@@ -30,18 +30,7 @@ public final class FailureDeliveryChecks {
     private static void checksRetryAndConfirmation(
             boolean throwOnFirstDelivery
     ) {
-        Service service = new Service(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                "Test service",
-                MonitoringTarget.http(URI.create("http://localhost/health")),
-                new MonitoringPolicy(
-                        Duration.ofSeconds(3),
-                        Duration.ofSeconds(2),
-                        2,
-                        2
-                )
-        );
+        Service service = testService();
 
         AtomicInteger checkNumber = new AtomicInteger();
         Instant start = Instant.parse("2026-11-17T12:00:00Z");
@@ -73,20 +62,7 @@ public final class FailureDeliveryChecks {
             return deliveries.size() >= 2;
         };
 
-        MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
-            @Override
-            public void presentCheckResult(HealthCheckResult result) {
-            }
-
-            @Override
-            public void presentHealth(ServiceHealth health) {
-            }
-
-            @Override
-            public void presentError(String message) {
-                errors.add(message);
-            }
-        };
+        MonitoringOutputBoundary output = recordingOutput(errors, new ArrayList<>());
 
         MonitoringInteractor interactor = new MonitoringInteractor(
                 checker,
@@ -126,18 +102,7 @@ public final class FailureDeliveryChecks {
     }
 
     private static void checksHistoryReadFailure(boolean recoverBeforeRead) {
-        Service service = new Service(
-                UUID.randomUUID(),
-                UUID.randomUUID(),
-                "Test service",
-                MonitoringTarget.http(URI.create("http://localhost/health")),
-                new MonitoringPolicy(
-                        Duration.ofSeconds(3),
-                        Duration.ofSeconds(2),
-                        2,
-                        2
-                )
-        );
+        Service service = testService();
 
         AtomicInteger checkNumber = new AtomicInteger();
         Instant start = Instant.parse("2026-11-19T12:00:00Z");
@@ -161,49 +126,15 @@ public final class FailureDeliveryChecks {
         };
 
         TestObservationStore backingStore = new TestObservationStore();
-        AtomicInteger reads = new AtomicInteger();
         int lastFailedRead = recoverBeforeRead ? 4 : 2;
 
-        ObservationStore flakyStore = new ObservationStore() {
-            @Override
-            public void save(HealthCheckResult result) {
-                backingStore.save(result);
-            }
-
-            @Override
-            public List<HealthCheckResult> findByServiceId(UUID serviceId) {
-                int readNumber = reads.incrementAndGet();
-
-                if (readNumber >= 2 && readNumber <= lastFailedRead) {
-                    throw new ObservationStoreException(
-                            "Temporary history read failure",
-                            new IllegalStateException("Simulated read failure")
-                    );
-                }
-
-                return backingStore.findByServiceId(serviceId);
-            }
-        };
+        ObservationStore flakyStore = failingHistoryStore(backingStore, lastFailedRead);
 
         List<FailureEvent> deliveries = new ArrayList<>();
         List<String> errors = new ArrayList<>();
         List<ServiceHealth> healthUpdates = new ArrayList<>();
 
-        MonitoringOutputBoundary output = new MonitoringOutputBoundary() {
-            @Override
-            public void presentCheckResult(HealthCheckResult result) {
-            }
-
-            @Override
-            public void presentHealth(ServiceHealth health) {
-                healthUpdates.add(health);
-            }
-
-            @Override
-            public void presentError(String message) {
-                errors.add(message);
-            }
-        };
+        MonitoringOutputBoundary output = recordingOutput(errors, healthUpdates);
 
         MonitoringInteractor interactor = new MonitoringInteractor(
                 checker,
@@ -240,6 +171,12 @@ public final class FailureDeliveryChecks {
                 ),
                 "The event should retain the original threshold-crossing evidence");
 
+        requireLatestHealth(healthUpdates, recoverBeforeRead);
+    }
+
+    private static void requireLatestHealth(
+            List<ServiceHealth> healthUpdates, boolean recoverBeforeRead
+    ) {
         HealthStatus expectedStatus = HealthStatus.UNHEALTHY;
 
         if (recoverBeforeRead) {
@@ -252,6 +189,67 @@ public final class FailureDeliveryChecks {
         require(healthUpdates.get(healthUpdates.size() - 1).getStatus()
                         == expectedStatus,
                 "The latest health update should reflect the complete history");
+    }
+
+    private static Service testService() {
+        return new Service(
+                UUID.randomUUID(),
+                UUID.randomUUID(),
+                "Test service",
+                MonitoringTarget.http(URI.create("http://localhost/health")),
+                new MonitoringPolicy(
+                        Duration.ofSeconds(3),
+                        Duration.ofSeconds(2),
+                        2,
+                        2
+                )
+        );
+    }
+
+    private static MonitoringOutputBoundary recordingOutput(
+            List<String> errors, List<ServiceHealth> healthUpdates
+    ) {
+        return new MonitoringOutputBoundary() {
+            @Override
+            public void presentCheckResult(HealthCheckResult result) {
+            }
+
+            @Override
+            public void presentHealth(ServiceHealth health) {
+                healthUpdates.add(health);
+            }
+
+            @Override
+            public void presentError(String message) {
+                errors.add(message);
+            }
+        };
+    }
+
+    private static ObservationStore failingHistoryStore(
+            TestObservationStore backingStore, int lastFailedRead
+    ) {
+        AtomicInteger reads = new AtomicInteger();
+        return new ObservationStore() {
+            @Override
+            public void save(HealthCheckResult result) {
+                backingStore.save(result);
+            }
+
+            @Override
+            public List<HealthCheckResult> findByServiceId(UUID serviceId) {
+                int readNumber = reads.incrementAndGet();
+
+                if (readNumber >= 2 && readNumber <= lastFailedRead) {
+                    throw new ObservationStoreException(
+                            "Temporary history read failure",
+                            new IllegalStateException("Simulated read failure")
+                    );
+                }
+
+                return backingStore.findByServiceId(serviceId);
+            }
+        };
     }
 
     private static void require(boolean condition, String message) {
