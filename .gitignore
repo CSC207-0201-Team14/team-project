@@ -40,3 +40,6 @@ build/
 
 ### Local-only Files/Docs ###
 docs/local
+
+### Presentation materials (local only) ###
+presentation/

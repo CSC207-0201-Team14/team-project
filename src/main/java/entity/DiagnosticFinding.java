@@ -17,6 +17,13 @@ public final class DiagnosticFinding {
     private final String explanation;
     private final List<String> nextSteps;
 
+    /*
+     * Nine parameters are kept on purpose: every value except the suspected cause is a required part of a
+     * finding (AGENTS.md: rule, affected service, evidence, explanation, next steps), and the constructor
+     * enforces that at compile time. The types are mostly distinct, so the compiler already catches most
+     * swapped arguments; a Builder would turn missing values into runtime errors instead.
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public DiagnosticFinding(UUID id, String ruleId, UUID affectedServiceId, Instant createdAt,
                              Optional<UUID> suspectedCauseServiceId, List<UUID> observationIds,
                              List<Dependency> dependencyEvidence, String explanation, List<String> nextSteps) {

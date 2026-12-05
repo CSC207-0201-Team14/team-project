@@ -4,6 +4,7 @@ import app.IncidentMonitoringChecks;
 import data_access.persistence.JsonIncidentRepositoryChecks;
 import entity.IncidentRestoreChecks;
 import infrastructure.scheduling.SingleThreadIncidentWorkerChecks;
+import interface_adapter.investigate_incident.IncidentDetailsStateChecks;
 import interface_adapter.investigate_incident.IncidentFailureConnectorChecks;
 import interface_adapter.investigate_incident.IncidentPresenterChecks;
 import interface_adapter.investigate_incident.IncidentReaderChecks;
@@ -23,6 +24,7 @@ public final class InvestigateIncidentCheckSuite {
         JsonIncidentRepositoryChecks.main(args);
         IncidentReaderChecks.main(args);
         IncidentFailureConnectorChecks.main(args);
+        IncidentDetailsStateChecks.main(args);
         IncidentPresenterChecks.main(args);
         IncidentMonitoringChecks.main(args);
         System.out.println("All UC3 checks passed");

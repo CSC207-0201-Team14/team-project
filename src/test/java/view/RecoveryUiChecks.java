@@ -110,8 +110,10 @@ public final class RecoveryUiChecks {
     }
 
     private static void keepsResolvedIncidentsReadOnly(RecoveryPanel panel) {
-        panel.showDetails(new IncidentDetailsState(UUID.randomUUID(), "", "Resolved", "", "", "", "", "", "",
-                List.of(new RecoveryChoice(UUID.randomUUID(), "Recover DB")), "", ""));
+        panel.showDetails(IncidentDetailsState.builder(UUID.randomUUID())
+                .status("Resolved")
+                .recoveryChoices(List.of(new RecoveryChoice(UUID.randomUUID(), "Recover DB")))
+                .build());
         for (String label : List.of("Preview", "Confirm operation", "I applied a manual fix", "Check recovery progress")) {
             require(!button(panel, label).isEnabled(), label + " is disabled for a resolved incident");
         }
@@ -121,7 +123,7 @@ public final class RecoveryUiChecks {
     }
 
     private static IncidentDetailsState details(UUID id, List<RecoveryChoice> choices) {
-        return new IncidentDetailsState(id, "", "Investigating", "", "", "", "", "", "", choices, "", "");
+        return IncidentDetailsState.builder(id).status("Investigating").recoveryChoices(choices).build();
     }
 
     private static JButton button(Container container, String label) {

@@ -10,7 +10,6 @@ import use_case.investigate_incident.IncidentOutputBoundary;
 import use_case.investigate_incident.IncidentSummary;
 
 import javax.swing.SwingUtilities;
-import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -90,12 +89,19 @@ public final class IncidentPresenter implements IncidentOutputBoundary {
         List<IncidentDetailsState.RecoveryChoice> actions = details.getRecommendedActions().stream()
                 .map(action -> new IncidentDetailsState.RecoveryChoice(action.getId(), action.getDescription()))
                 .collect(Collectors.toList());
-        return new IncidentDetailsState(incident.getId(), "Incident affecting " + failing,
-                statusName(incident.getStatus()), timeline(incident),
-                suspectedCause(incident, names), recordedFailures(incident, names), evidence(details, names),
-                potentialImpact(incident, names), nextSteps(incident), actions,
-                recommendationNote(actions, details.getRecommendationsUnavailableReason()),
-                history(incident));
+        return IncidentDetailsState.builder(incident.getId())
+                .title("Incident affecting " + failing)
+                .status(statusName(incident.getStatus()))
+                .timeline(timeline(incident))
+                .suspectedCause(suspectedCause(incident, names))
+                .recordedFailures(recordedFailures(incident, names))
+                .evidence(evidence(details, names))
+                .potentialImpact(potentialImpact(incident, names))
+                .nextSteps(nextSteps(incident))
+                .recoveryChoices(actions)
+                .recommendationNote(recommendationNote(actions, details.getRecommendationsUnavailableReason()))
+                .history(history(incident))
+                .build();
     }
 
     private String timeline(Incident incident) {
