@@ -21,6 +21,7 @@ import java.util.UUID;
 import support.TestData;
 
 import static support.Checks.check;
+import static support.Checks.expect;
 import static support.TestData.at;
 
 /** Run explicitly after mvn test-compile, following the existing test convention. */
@@ -36,7 +37,65 @@ public final class IncidentDiagnosisChecks {
         verifiesInteractorWithRealStrategies();
         handlesRedeliveryAfterResolution();
         comparesWhenFailuresStartedNotLatestChecks();
+        recoveredServicesNoLongerExplainOrAffectOthers();
+        skipsResolvedIncidentsWhenCorrelating();
+        rejectsNonPositiveEvidenceWindows();
         System.out.println("UC3 diagnosis checks passed");
+    }
+
+    /** A recorded failure stays in the incident after its service recovers, but no longer supports conclusions. */
+    private static void recoveredServicesNoLongerExplainOrAffectOthers() {
+        Fixture fixture = new Fixture();
+        FailureEvent db = failure(fixture.db, 70);
+        FailureEvent api = failure(fixture.api, 80);
+        List<DiagnosticSnapshot> snapshots = List.of(fixture.snapshot(List.of(db, api), List.of()),
+                fixture.snapshot(List.of(db, api), List.of(result(fixture.db, 90, HealthCheckResult.Outcome.PASS))),
+                fixture.snapshot(List.of(db, api), List.of(result(fixture.db, 70, HealthCheckResult.Outcome.PASS))),
+                fixture.snapshot(List.of(db, api),
+                        List.of(result(fixture.api, 90, HealthCheckResult.Outcome.MONITORING_ERROR))));
+        for (DiagnosticSnapshot snapshot : snapshots) {
+            for (UUID service : List.of(fixture.api, fixture.db, fixture.web)) {
+                check(snapshot.failureOnset(service).isPresent() == snapshot.currentFailure(service).isPresent(),
+                        "A failure onset exists exactly when the service is currently failing");
+            }
+        }
+
+        DiagnosticRule impactRule = new PotentialImpactRule(UUID::randomUUID);
+        check(!impactRule.evaluate(fixture.snapshot(List.of(db), List.of())).isEmpty(),
+                "A failing DB puts its dependents at risk");
+        check(impactRule.evaluate(fixture.snapshot(List.of(db),
+                        List.of(result(fixture.db, 90, HealthCheckResult.Outcome.PASS)))).isEmpty(),
+                "A recovered DB no longer puts its dependents at risk");
+
+        DiagnosticRule dependencyRule = new DependencyFailureRule(UUID::randomUUID);
+        check(dependencyRule.evaluate(fixture.snapshot(List.of(db, api),
+                        List.of(result(fixture.api, 90, HealthCheckResult.Outcome.PASS)))).isEmpty(),
+                "A recovered dependent needs no explanation, even while its dependency still fails");
+    }
+
+    private static void skipsResolvedIncidentsWhenCorrelating() {
+        Fixture fixture = new Fixture();
+        FailureEvent dbFailure = failure(fixture.db, 70);
+        FailureEvent apiFailure = failure(fixture.api, 80);
+        DiagnosticSnapshot snapshot = fixture.snapshot(List.of(dbFailure, apiFailure), List.of());
+        IncidentCorrelationPolicy policy = new DependencyIncidentCorrelationPolicy();
+        Incident open = Incident.open(UUID.randomUUID(), fixture.systemId, at(70), dbFailure);
+        check(policy.select(fixture.input(apiFailure), snapshot, List.of(open)).orElseThrow() == open,
+                "An unresolved incident with a related failure is selected");
+        Incident resolved = open.resolve(at(72), at(71), Map.of(fixture.db, TestData.healthy(fixture.db, at(72))));
+        check(policy.select(fixture.input(apiFailure), snapshot, List.of(resolved)).isEmpty(),
+                "A resolved incident is never selected, even if passed in as unresolved");
+    }
+
+    private static void rejectsNonPositiveEvidenceWindows() {
+        for (Duration window : List.of(Duration.ZERO, Duration.ofSeconds(-1))) {
+            Fixture fixture = new Fixture();
+            expect(IllegalArgumentException.class, () -> new DiagnosticSnapshot(fixture.configuration, List.of(),
+                    List.of(), CLOCK.instant(), window), "A snapshot needs a positive evidence window");
+            expect(IllegalArgumentException.class, () -> new RuleBasedIncidentAssessment(
+                    new DependencyIncidentCorrelationPolicy(), List.of(), CLOCK, UUID::randomUUID, window),
+                    "An assessment needs a positive evidence window");
+        }
     }
 
     private static void explainsDependencyAndPotentialImpact() {

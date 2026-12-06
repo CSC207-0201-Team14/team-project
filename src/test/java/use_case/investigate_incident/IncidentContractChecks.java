@@ -23,6 +23,7 @@ import use_case.shared.IncidentDataException;
 import use_case.shared.IncidentRepository;
 
 import static support.Checks.check;
+import static support.Checks.expect;
 import static support.TestData.T0;
 import static support.TestData.failure;
 import static support.TestData.healthy;
@@ -39,7 +40,25 @@ public final class IncidentContractChecks {
         listsSystemHistoryWithoutStartingInvestigation();
         reportsMissingDataAndAccessFailures();
         opensDetailsWhenMonitoringHistoryIsUnreadable();
+        opensResolvedIncidentWithResolutionEvidence();
         System.out.println("UC3 contract checks passed");
+    }
+
+    /** The passing checks that resolved an incident are part of its evidence, even when history no longer has them. */
+    private static void opensResolvedIncidentWithResolutionEvidence() {
+        Fixture fixture = new Fixture();
+        Incident resolved = fixture.assessed.resolve(T0.plusSeconds(4), T0.plusSeconds(2),
+                Map.of(fixture.serviceId, healthy(fixture.serviceId, T0.plusSeconds(3))));
+        HealthCheckResult resolvingCheck = resolved.getResolutionEvidence().get(0);
+        fixture.repository.save(resolved);
+        fixture.boundary.openIncident(resolved.getId());
+        IncidentDetails details = fixture.output.details;
+        check(details.getObservations().get(resolvingCheck.getId()) == resolvingCheck
+                        && !details.getMissingObservationIds().contains(resolvingCheck.getId()),
+                "The resolving check is shown as evidence without reading monitoring history");
+        check(details.getIncident().getStatus() == Incident.Status.RESOLVED
+                        && fixture.repository.findById(resolved.getId()).orElseThrow() == resolved,
+                "Opening a resolved incident neither reopens nor changes it");
     }
 
     private static void verifiesProcessingAndInvestigationPath() {
@@ -178,6 +197,11 @@ public final class IncidentContractChecks {
         check(details.getRecommendedActions().isEmpty() && details.getRecommendationsUnavailableReason()
                         .equals(Optional.of("Observations could not be read: disk unreadable")),
                 "Recommendations are empty and marked unavailable rather than unsupported");
+        RecoveryAction restart = new RecoveryAction(UUID.randomUUID(), fixture.assessed.getId(),
+                fixture.failure.getServiceId(), RecoveryAction.ActionType.RECOVER_DOCKER_CONTAINER, "Restart");
+        expect(IllegalArgumentException.class, () -> new IncidentDetails(fixture.assessed, Map.of(), Set.of(),
+                        List.of(restart), Map.of(), Optional.empty(), Optional.of("History is unreadable")),
+                "Details cannot both list recommendations and call them unavailable");
 
         IncidentInputBoundary healthy = new IncidentInteractor(id -> Optional.of(fixture.configuration),
                 (services, ids) -> Map.of(), repository, (input, configuration, unresolved) -> fixture.assessed,

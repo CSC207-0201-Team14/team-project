@@ -24,7 +24,43 @@ public final class SerializedIncidentChecks {
         returnsRetryableWhenInterruptedOrClosed();
         allowsNestedCallsFromTheWorker();
         sharesWorkerWithRecoveryOperations();
+        passesDelegateFailuresToTheCaller();
         System.out.println("UC3 serialized boundary checks passed");
+    }
+
+    /** The proxy changes only where the call runs, so a failure on the worker must reach the caller unchanged. */
+    private static void passesDelegateFailuresToTheCaller() {
+        IllegalStateException runtimeFailure = new IllegalStateException("Assessment failed");
+        AssertionError error = new AssertionError("Worker task failed");
+        AtomicInteger calls = new AtomicInteger();
+        CountingBoundary inner = new CountingBoundary(input -> {
+            switch (calls.incrementAndGet()) {
+                case 1:
+                    throw runtimeFailure;
+                case 2:
+                    throw error;
+                default:
+                    return FailureProcessingResult.PROCESSED;
+            }
+        });
+        try (SingleThreadIncidentWorker worker = new SingleThreadIncidentWorker()) {
+            SerializedIncidentInputBoundary boundary = new SerializedIncidentInputBoundary(inner, worker);
+            check(thrownBy(() -> boundary.processFailure(input())) == runtimeFailure,
+                    "A runtime exception from the delegate reaches the caller unchanged");
+            check(thrownBy(() -> boundary.processFailure(input())) == error,
+                    "An error from the delegate reaches the caller unchanged");
+            check(boundary.processFailure(input()) == FailureProcessingResult.PROCESSED,
+                    "The worker keeps serving calls after a delegate failure");
+        }
+    }
+
+    private static Throwable thrownBy(Runnable action) {
+        try {
+            action.run();
+        } catch (RuntimeException | AssertionError thrown) {
+            return thrown;
+        }
+        throw new AssertionError("Expected the call to throw");
     }
 
     private static void runsMonitoringAndUiCallsOneAtATime() throws Exception {

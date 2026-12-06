@@ -475,17 +475,21 @@ the composition root, so UC3 needs no query of its own for configured systems.
 
 | Check class | Covers |
 |---|---|
+| `entity.IncidentLifecycleChecks` | Lifecycle invariants: first failure, one investigation start, repeated failures, early or reused findings, out-of-order resolution, required finding evidence |
 | `entity.IncidentRestoreChecks` | `Incident.restore` accepts stored incidents and rejects broken invariants |
-| `IncidentDiagnosisChecks` | Each rule, unknown causes, stale and conflicting evidence, failure onsets regardless of polling order, cycles, systems without dependencies, correlation including ambiguous, interrupted, repeated and unrelated failures |
+| `IncidentDiagnosisChecks` | Each rule, unknown causes, stale and conflicting evidence, failure onsets regardless of polling order, cycles, systems without dependencies, correlation including ambiguous, interrupted, repeated, unrelated and already resolved failures, recovered services, evidence window validation |
 | `RecoveryRecommendationChecks` | Most upstream target, HTTP root causes, cycles, recovered services no longer blocking dependents, stable action IDs |
-| `IncidentContractChecks` | Processing results, redelivery after resolution, removed services, the investigating transition, missing evidence, unreadable monitoring history, listing, service names, storage errors |
+| `IncidentContractChecks` | Processing results, redelivery after resolution, removed services, the investigating transition, missing evidence, unreadable monitoring history, inconsistent details, resolution evidence of resolved incidents, listing, service names, storage errors |
 | `SingleThreadIncidentWorkerChecks` | Order, one non-daemon thread, idle exit and replacement, draining on close |
-| `SerializedIncidentChecks` | Serialized calls, non-blocking UI requests, interruption, a closed worker, nested calls, sharing with recovery |
+| `SerializedIncidentChecks` | Serialized calls, non-blocking UI requests, interruption, a closed worker, nested calls, sharing with recovery, delegate failures reaching the caller |
 | `data_access.persistence.JsonIncidentRepositoryChecks` | Round trip of a full incident, failed saves, corrupt and misnamed files, dangling links, shared JSON formats |
 | `interface_adapter.investigate_incident.IncidentReaderChecks` | Exception translation in both reader adapters |
 | `interface_adapter.investigate_incident.IncidentFailureConnectorChecks` | Owner lookup, skipped files, conflicting owners, history failures, evidence window, result mapping |
 | `interface_adapter.investigate_incident.IncidentPresenterChecks` | EDT updates, unknown and suspected causes, unavailable evidence and recommendations, impact, history |
 | `app.IncidentMonitoringChecks` | UC2 to UC3 delivery, retry after a failed read, persistence across a restart, reopening with historical evidence |
+
+These checks cover every line of `use_case.investigate_incident`, `Incident` and `DiagnosticFinding`
+([Test coverage](../README.md#test-coverage)).
 
 `InvestigateIncidentCheckSuite` runs all of them. Compile with `mvn test-compile`, then run it from the project
 root with Gson on the class path (`mvn dependency:copy-dependencies` copies it to `target/dependency`):

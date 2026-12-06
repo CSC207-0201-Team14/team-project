@@ -2,6 +2,7 @@ package use_case.investigate_incident;
 
 import app.IncidentMonitoringChecks;
 import data_access.persistence.JsonIncidentRepositoryChecks;
+import entity.IncidentLifecycleChecks;
 import entity.IncidentRestoreChecks;
 import infrastructure.scheduling.SingleThreadIncidentWorkerChecks;
 import interface_adapter.investigate_incident.IncidentDetailsStateChecks;
@@ -15,6 +16,7 @@ public final class InvestigateIncidentCheckSuite {
     }
 
     public static void main(String[] args) throws Exception {
+        IncidentLifecycleChecks.main(args);
         IncidentRestoreChecks.main(args);
         IncidentDiagnosisChecks.main(args);
         RecoveryRecommendationChecks.main(args);

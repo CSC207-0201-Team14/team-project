@@ -41,25 +41,26 @@ public final class DependencyFailureRule implements DiagnosticRule {
         TreeSet<UUID> configuredServices = new TreeSet<>(configured.keySet());
         List<DiagnosticFinding> findings = new ArrayList<>();
         for (UUID affected : failingServices) {
-            Optional<HealthCheckResult> affectedFailure = snapshot.currentFailure(affected);
+            // A failure onset exists exactly when the service is currently failing, so it is the only check needed.
             Optional<HealthCheckResult> affectedOnset = snapshot.failureOnset(affected);
-            if (affectedFailure.isEmpty() || affectedOnset.isEmpty()) {
+            if (affectedOnset.isEmpty()) {
                 continue;
             }
+            HealthCheckResult affectedFailure = snapshot.currentFailure(affected).orElseThrow();
             for (UUID cause : configuredServices) {
                 Optional<List<Dependency>> path = snapshot.getGraph().path(affected, cause);
-                Optional<HealthCheckResult> causeFailure = snapshot.currentFailure(cause);
                 Optional<HealthCheckResult> causeOnset = snapshot.failureOnset(cause);
-                if (path.isEmpty() || causeFailure.isEmpty() || causeOnset.isEmpty()) {
+                if (path.isEmpty() || causeOnset.isEmpty()) {
                     continue;
                 }
+                HealthCheckResult causeFailure = snapshot.currentFailure(cause).orElseThrow();
                 Duration detectionJitter = configured.get(cause).getMonitoringPolicy().getCheckInterval();
                 if (!causeOnset.get().getTimestamp()
                         .isBefore(affectedOnset.get().getTimestamp().plus(detectionJitter))) {
                     continue;
                 }
                 Set<UUID> evidence = new LinkedHashSet<>(List.of(affectedOnset.get().getId(),
-                        affectedFailure.get().getId(), causeOnset.get().getId(), causeFailure.get().getId()));
+                        affectedFailure.getId(), causeOnset.get().getId(), causeFailure.getId()));
                 findings.add(new DiagnosticFinding(ids.get(), "failed-dependency", affected,
                         snapshot.getAssessedAt(), Optional.of(cause), List.copyOf(evidence), path.get(),
                         "A required service started failing before the dependent service, or within one of its "
