@@ -513,22 +513,18 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 
 ### Reproduce UC2 use-case coverage
 
-On Windows PowerShell 5.1 or later, run from the repository root:
+Run the shared coverage command from the repository root (JDK 11 or later and Maven on the `PATH`):
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-uc2-coverage.ps1
+```sh
+java scripts/Coverage.java
 ```
 
-The script compiles the project, copies dependencies, and runs nine executable checks with JaCoCo
-0.8.13. Its first run downloads the agent and report CLI from Maven Central into `target/coverage-tools`.
-It generates HTML and XML reports under `target/coverage/uc2`; these files are build outputs, not
-committed dependencies. `-SkipBuild` is available when the current source has already been compiled.
-The report includes production classes in `use_case.monitor_service_health` and the `FailureEvent`
-entity owned by UC2. Their line totals are printed separately; test classes, adapters and other use
-cases are not included. This is a coverage report, not a replacement for Checkstyle.
+It runs every check program under JaCoCo and prints the line coverage of each `entity` and `use_case`
+package, including `use_case.monitor_service_health`, followed by every uncovered line. See
+[Test coverage](../README.md#test-coverage) for details.
 
 The added checks raise raw line coverage from 236/248 (95.16%, measured with the prior full check run)
-to 243/245 (99.18%) with the nine checks above. The unused two-argument `HealthEvaluation` constructor
+to 243/245 (99.18%). The unused two-argument `HealthEvaluation` constructor
 was removed as requested in [issue #36](https://github.com/CSC207-0201-Team14/team-project/issues/36),
 reducing the denominator by three lines. `FailureEvent` covers 18/18 lines. There are no coverage
 exclusions. The two remaining

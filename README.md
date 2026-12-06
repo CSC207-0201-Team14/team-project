@@ -612,6 +612,15 @@ The 4 uncovered lines are `default` branches of switches that already handle eve
 `HealthStateEvaluator`, `RecoveryInteractor` and `ContainerRecoveryPolicy`. Java 11 can't reach them, but we
 keep them so that an unhandled new enum value fails loudly instead of being ignored.
 
+To reproduce the result, run this from the project root with JDK 11 or later and Maven on the `PATH`:
+
+```sh
+java scripts/Coverage.java
+```
+
+It does a clean build, fetches JaCoCo through Maven, runs every check program under the agent, then prints
+the line coverage of each package and every uncovered line. Logs and an HTML report go to `target/coverage`.
+
 ## Architecture Guides
 
 - [UC1 — Configure a Monitored System](docs/uc1-configure-monitored-system.md)
