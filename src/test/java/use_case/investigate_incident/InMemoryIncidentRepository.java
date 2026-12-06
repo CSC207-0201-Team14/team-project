@@ -1,4 +1,4 @@
-package data_access;
+package use_case.investigate_incident;
 
 import entity.Incident;
 import use_case.shared.IncidentRepository;
@@ -9,7 +9,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** Session-local storage. Use from the serialized UC3 caller thread. */
+/** In-memory test double for UC3 checks. Use from the serialized UC3 caller thread. */
 public final class InMemoryIncidentRepository implements IncidentRepository {
     private final Map<UUID, Incident> incidents = new LinkedHashMap<>();
 
