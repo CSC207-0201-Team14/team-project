@@ -430,11 +430,13 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
             return Optional.empty();
         }
         // RecoveryRecommendationProvider recommends only configured Docker services, which always have a container ID.
-        // If that contract broke, submit() would still present the error and end the request.
+        // If that contract broke, submit() would present the message below and end the request.
+        UUID targetId = action.get().getTargetServiceId();
         Service service = configuration.get().getSystem().getServices().stream()
-                .filter(candidate -> candidate.getId().equals(action.get().getTargetServiceId()))
-                .findFirst().orElseThrow();
-        String containerId = service.getMonitoringTarget().getContainerId().orElseThrow();
+                .filter(candidate -> candidate.getId().equals(targetId)).findFirst()
+                .orElseThrow(() -> new IllegalStateException("Recommended recovery target " + targetId + " is not a configured service."));
+        String containerId = service.getMonitoringTarget().getContainerId()
+                .orElseThrow(() -> new IllegalStateException("Recommended recovery target " + service.getName() + " has no Docker container ID."));
         return Optional.of(new Target(incident, action.get(), service, containerId));
     }
 
