@@ -10,16 +10,14 @@ import java.util.Optional;
  * container could not be inspected, in which case no operation was performed.
  */
 public final class RecoveryAttemptResult {
-    private final RecoveryAction action;
-    private final String containerId;
     private final ContainerState stateBefore;
     private final RecoveryOperation operation;
     private final RecoveryAttempt attempt;
 
     public RecoveryAttemptResult(RecoveryAction action, String containerId, Optional<ContainerState> stateBefore,
                                  Optional<RecoveryOperation> operation, RecoveryAttempt attempt) {
-        this.action = Objects.requireNonNull(action, "action");
-        this.containerId = Objects.requireNonNull(containerId, "containerId");
+        Objects.requireNonNull(action, "action");
+        Objects.requireNonNull(containerId, "containerId");
         this.stateBefore = stateBefore.orElse(null);
         this.operation = operation.orElse(null);
         this.attempt = Objects.requireNonNull(attempt, "attempt");
@@ -28,8 +26,6 @@ public final class RecoveryAttemptResult {
         }
     }
 
-    public RecoveryAction getAction() { return action; }
-    public String getContainerId() { return containerId; }
     public Optional<ContainerState> getStateBefore() { return Optional.ofNullable(stateBefore); }
     public Optional<RecoveryOperation> getOperation() { return Optional.ofNullable(operation); }
     public RecoveryAttempt getAttempt() { return attempt; }
