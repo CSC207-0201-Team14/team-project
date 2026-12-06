@@ -475,6 +475,7 @@ the composition root, so UC3 needs no query of its own for configured systems.
 
 | Check class | Covers |
 |---|---|
+| `entity.IncidentLifecycleChecks` | Lifecycle invariants: first failure, one investigation start, repeated failures, early or reused findings, out-of-order resolution, required finding evidence |
 | `entity.IncidentRestoreChecks` | `Incident.restore` accepts stored incidents and rejects broken invariants |
 | `IncidentDiagnosisChecks` | Each rule, unknown causes, stale and conflicting evidence, failure onsets regardless of polling order, cycles, systems without dependencies, correlation including ambiguous, interrupted, repeated and unrelated failures |
 | `RecoveryRecommendationChecks` | Most upstream target, HTTP root causes, cycles, recovered services no longer blocking dependents, stable action IDs |
