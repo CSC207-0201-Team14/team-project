@@ -57,6 +57,14 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
     private final Set<UUID> executing = new HashSet<>();
     private RecoveryProposal pendingPreview;
 
+    /*
+     * Fourteen parameters are kept on purpose: each is a port, policy or executor that the use case depends on
+     * through an abstraction (Dependency Inversion), and the composition root (Sentinel) fills them in one place.
+     * Every parameter except the two named Executors has a distinct type, so the compiler rejects most swapped
+     * arguments. Grouping them into parameter objects would move the same list into another constructor without
+     * adding cohesion or invariants.
+     */
+    @SuppressWarnings("checkstyle:ParameterNumber")
     public RecoveryInteractor(IncidentRepository incidents, ConfigurationReader configurations,
                               VerifiedRecoveryRecommendations recommendations, ContainerStateReader containerStates,
                               ContainerOperator containers, RecoveryRecordRepository records,
