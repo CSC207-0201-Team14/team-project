@@ -98,7 +98,14 @@ public final class RecoveryUiChecks {
                     "Verification names the service and clears the previous preview");
         });
         publishesOneBatchPerRequestIncludingErrors(controller, presenter, pending, recoveryModel, incidentId, serviceId);
+        discardsResponsesAfterClose(controller, presenter, pending, recoveryModel, incidentId);
+        SwingUtilities.invokeAndWait(() -> keepsResolvedIncidentsReadOnly(panel.get()));
+        System.out.println("UC4 Swing adapter checks passed");
+    }
 
+    /** Shutdown waits for accepted work, and a response that arrives after the UI closes is discarded. */
+    private static void discardsResponsesAfterClose(RecoveryController controller, RecoveryPresenter presenter,
+            PendingRecovery pending, RecoveryViewModel recoveryModel, UUID incidentId) throws Exception {
         AtomicReference<CompletionStage<Void>> drained = new AtomicReference<>();
         AtomicBoolean deliveredAfterClose = new AtomicBoolean();
         SwingUtilities.invokeAndWait(() -> {
@@ -113,8 +120,6 @@ public final class RecoveryUiChecks {
         pending.work.complete(null);
         drained.get().toCompletableFuture().join();
         SwingUtilities.invokeAndWait(() -> require(!deliveredAfterClose.get(), "Closed UI discards the response"));
-        SwingUtilities.invokeAndWait(() -> keepsResolvedIncidentsReadOnly(panel.get()));
-        System.out.println("UC4 Swing adapter checks passed");
     }
 
     /** Several outputs and an error from one request reach the view as one change, and the next request is admitted. */
