@@ -15,17 +15,6 @@ public final class HealthEvaluation {
 
     public HealthEvaluation(
             ServiceHealth health,
-            FailureEvent failureEvent
-    ) {
-        this(
-                health,
-                failureEvent,
-                failureEvent == null ? List.of() : List.of(failureEvent)
-        );
-    }
-
-    public HealthEvaluation(
-            ServiceHealth health,
             FailureEvent failureEvent,
             List<FailureEvent> failureEvents
     ) {

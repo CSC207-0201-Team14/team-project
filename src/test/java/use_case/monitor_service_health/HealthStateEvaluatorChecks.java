@@ -40,8 +40,39 @@ public final class HealthStateEvaluatorChecks {
         checksThresholdsAndEvents();
         checksRecoveryAndErrors();
         checksMonitoringErrorEventCount();
+        rejectsInvalidHistory();
+        rejectsOutOfOrderAppendsWithoutChangingState();
 
         System.out.println("HealthStateEvaluatorChecks passed");
+    }
+
+    private static void rejectsInvalidHistory() {
+        HealthCheckResult result = history(PASS).get(0);
+        HealthCheckResult foreign = new HealthCheckResult(UUID.randomUUID(), UUID.randomUUID(),
+                result.getTimestamp(), PASS, OptionalLong.empty(), "Another service");
+        support.Checks.expect(IllegalArgumentException.class,
+                () -> EVALUATOR.evaluate(SERVICE, List.of(foreign)), "History belongs to the requested service");
+        support.Checks.expect(IllegalArgumentException.class,
+                () -> EVALUATOR.evaluate(SERVICE, List.of(result, result)), "Observation IDs must be distinct");
+    }
+
+    private static void rejectsOutOfOrderAppendsWithoutChangingState() {
+        HealthStateEvaluator.Accumulator state = new HealthStateEvaluator.Accumulator();
+        HealthCheckResult first = history(PASS).get(0);
+        state.append(SERVICE, List.of(first));
+        HealthCheckResult older = new HealthCheckResult(UUID.randomUUID(), SERVICE.getId(),
+                first.getTimestamp().minusSeconds(1), FAIL, OptionalLong.empty(), "Late arrival");
+        support.Checks.expect(IllegalArgumentException.class,
+                () -> state.append(SERVICE, List.of(first)), "An already evaluated observation cannot be appended");
+        support.Checks.expect(IllegalArgumentException.class,
+                () -> state.append(SERVICE, List.of(older)), "Older history requires a full replay");
+        require(state.latest() == first, "Rejected appends must leave the checkpoint unchanged");
+        HealthCheckResult next = new HealthCheckResult(UUID.randomUUID(), SERVICE.getId(),
+                first.getTimestamp().plusSeconds(1), PASS, OptionalLong.empty(), "Next check");
+        HealthEvaluation evaluation = state.append(SERVICE, List.of(next));
+        require(evaluation.getHealth().getStatus() == HealthStatus.HEALTHY,
+                "The valid next pass still completes the recovery threshold after rejected appends");
+        require(evaluation.getFailureEvents().isEmpty(), "Rejected input must not create failure events");
     }
 
     private static void checksThresholdsAndEvents() {
