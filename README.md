@@ -602,6 +602,16 @@ These Google Java Style rules are turned off or relaxed:
 The command prints each violation with its file, line, and rule, then the total count. The same
 configuration works in IntelliJ through the CheckStyle-IDEA plugin.
 
+### Test coverage
+
+With [#37](https://github.com/CSC207-0201-Team14/team-project/pull/37), [#38](https://github.com/CSC207-0201-Team14/team-project/pull/38) and [#39](https://github.com/CSC207-0201-Team14/team-project/pull/39) merged, the checks cover
+**1653 of 1657 lines (99.8%)** in `entity` and `use_case`, measured with the JaCoCo agent
+([#36](https://github.com/CSC207-0201-Team14/team-project/issues/36)). Every package is at 100% except UC2 (243/245) and UC4 (515/517).
+
+The 4 uncovered lines are `default` branches of switches that already handle every enum value:
+`HealthStateEvaluator` 101–102, `RecoveryInteractor` 466 and `ContainerRecoveryPolicy` 53. Java 11 can't
+reach them, but we keep them so that an unhandled new enum value fails loudly instead of being ignored.
+
 ## Architecture Guides
 
 - [UC1 — Configure a Monitored System](docs/uc1-configure-monitored-system.md)

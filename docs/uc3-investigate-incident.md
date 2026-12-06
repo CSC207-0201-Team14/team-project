@@ -488,6 +488,9 @@ the composition root, so UC3 needs no query of its own for configured systems.
 | `interface_adapter.investigate_incident.IncidentPresenterChecks` | EDT updates, unknown and suspected causes, unavailable evidence and recommendations, impact, history |
 | `app.IncidentMonitoringChecks` | UC2 to UC3 delivery, retry after a failed read, persistence across a restart, reopening with historical evidence |
 
+These checks cover every line of `use_case.investigate_incident`, `Incident` and `DiagnosticFinding`
+([Test coverage](../README.md#test-coverage)).
+
 `InvestigateIncidentCheckSuite` runs all of them. Compile with `mvn test-compile`, then run it from the project
 root with Gson on the class path (`mvn dependency:copy-dependencies` copies it to `target/dependency`):
 
