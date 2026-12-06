@@ -20,14 +20,13 @@ public final class VerificationResult {
         MONITORING_ERROR
     }
 
-    private final UUID incidentId;
     private final Instant verificationStartedAt;
     private final Status status;
     private final List<ServiceVerification> services;
 
     public VerificationResult(UUID incidentId, Instant verificationStartedAt, Status status,
                               List<ServiceVerification> services) {
-        this.incidentId = Objects.requireNonNull(incidentId, "incidentId");
+        Objects.requireNonNull(incidentId, "incidentId");
         this.verificationStartedAt = Objects.requireNonNull(verificationStartedAt, "verificationStartedAt");
         this.status = Objects.requireNonNull(status, "status");
         this.services = List.copyOf(services);
@@ -37,10 +36,8 @@ public final class VerificationResult {
         }
     }
 
-    public UUID getIncidentId() { return incidentId; }
     public Instant getVerificationStartedAt() { return verificationStartedAt; }
     public Status getStatus() { return status; }
-    public List<ServiceVerification> getServices() { return services; }
 
     public boolean isSatisfied() {
         return status == Status.SATISFIED;

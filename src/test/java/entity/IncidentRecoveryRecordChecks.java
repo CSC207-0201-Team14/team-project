@@ -13,6 +13,7 @@ public final class IncidentRecoveryRecordChecks {
         successStartsVerificationButFailureDoesNot();
         rejectsDuplicateAndOutOfOrderAttempts();
         verificationWindowNeverMovesBackwards();
+        rejectsInvalidActionsAndAttempts();
         System.out.println("UC4 recovery record checks passed");
     }
 
@@ -57,6 +58,13 @@ public final class IncidentRecoveryRecordChecks {
         rejects(() -> manual.recordAttempt(attempt(0, RecoveryAttempt.Outcome.SUCCEEDED)));
         check(manual.beginManualVerification(START.plusSeconds(90)).getVerificationStartedAt().orElseThrow()
                 .equals(START.plusSeconds(90)), "Restarting verification moves the window forwards");
+    }
+
+    private static void rejectsInvalidActionsAndAttempts() {
+        rejects(() -> new RecoveryAction(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                RecoveryAction.ActionType.RECOVER_DOCKER_CONTAINER, " "));
+        rejects(() -> new RecoveryAttempt(UUID.randomUUID(), ACTION, START, null,
+                RecoveryAttempt.Outcome.FAILED, "no result"));
     }
 
     private static RecoveryAttempt attempt(long startSeconds, RecoveryAttempt.Outcome outcome) {

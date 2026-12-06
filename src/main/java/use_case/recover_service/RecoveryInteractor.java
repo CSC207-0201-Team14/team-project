@@ -3,7 +3,6 @@ package use_case.recover_service;
 import entity.HealthCheckResult;
 import entity.Incident;
 import entity.IncidentRecoveryRecord;
-import entity.MonitoringTarget;
 import entity.RecoveryAction;
 import entity.RecoveryAttempt;
 import entity.Service;
@@ -430,16 +429,13 @@ public final class RecoveryInteractor implements RecoveryInputBoundary {
             }
             return Optional.empty();
         }
-        Optional<Service> service = configuration.get().getSystem().getServices().stream()
-                .filter(candidate -> candidate.getId().equals(action.get().getTargetServiceId())).findFirst();
-        Optional<String> containerId = service.filter(candidate ->
-                        candidate.getMonitoringTarget().getMethod() == MonitoringTarget.Method.DOCKER)
-                .flatMap(candidate -> candidate.getMonitoringTarget().getContainerId());
-        if (containerId.isEmpty()) {
-            output.presentManualSteps(guidance(incident, "The recovery target is not a configured container."));
-            return Optional.empty();
-        }
-        return Optional.of(new Target(incident, action.get(), service.get(), containerId.get()));
+        // RecoveryRecommendationProvider recommends only configured Docker services, which always have a container ID.
+        // If that contract broke, submit() would still present the error and end the request.
+        Service service = configuration.get().getSystem().getServices().stream()
+                .filter(candidate -> candidate.getId().equals(action.get().getTargetServiceId()))
+                .findFirst().orElseThrow();
+        String containerId = service.getMonitoringTarget().getContainerId().orElseThrow();
+        return Optional.of(new Target(incident, action.get(), service, containerId));
     }
 
     private Optional<Incident> findUnresolved(UUID incidentId) {

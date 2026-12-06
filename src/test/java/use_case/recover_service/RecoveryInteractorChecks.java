@@ -79,6 +79,16 @@ public final class RecoveryInteractorChecks {
         rejectedSubmissionIsPresentedAndCompleted();
         failingPresenterStillCompletesTheRequest();
         rejectedFinalStepStillCompletesBeforeTheRequestEnds();
+        confirmationWhileRecoveryRunsIsRejected();
+        targetChangedDuringInspectionRunsNothing();
+        unsuitableStateAtExecutionShowsManualSteps();
+        missingContainerIdentityShowsManualSteps();
+        verificationWaitsForTheRunningAttempt();
+        verifyingAResolvedIncidentChangesNothing();
+        missingSystemIsReported();
+        rejectedResolutionIsPresented();
+        completionNeverPrecedesTheStart();
+        resolvedIncidentGetsNoRecommendations();
         System.out.println("UC4 recovery interactor checks passed");
     }
 
@@ -592,6 +602,183 @@ public final class RecoveryInteractorChecks {
                 "A reopened app can resolve using fresh observations and the persisted recovery window");
     }
 
+    /** A fresh preview arrives while the first confirmed command is still queued on the Docker worker. */
+    private static void confirmationWhileRecoveryRunsIsRejected() {
+        Fixture f = new Fixture();
+        Queue<Runnable> incidentTasks = new ArrayDeque<>();
+        Queue<Runnable> dockerTasks = new ArrayDeque<>();
+        RecoveryInteractor recovery = f.interactor(f.incidents, f.records, incidentTasks::add, dockerTasks::add);
+        recovery.previewRecovery(f.incident.getId(), f.dbAction().getId());
+        drain(incidentTasks);
+        drain(dockerTasks);
+        drain(incidentTasks);
+        recovery.executeRecovery(new RecoveryRequest(only(f.output.previews)));
+        drain(incidentTasks);
+        recovery.previewRecovery(f.incident.getId(), f.dbAction().getId());
+        drain(incidentTasks);
+        drain(dockerTasks);   // Both inspections.
+        drain(incidentTasks); // The confirmed command is dispatched; the second preview is presented.
+        check(dockerTasks.size() == 1 && f.output.previews.size() == 2 && f.containers.operations.isEmpty(),
+                "The confirmed command is queued while a second preview is shown");
+
+        recovery.executeRecovery(new RecoveryRequest(f.output.previews.get(1)));
+        drain(incidentTasks);
+        check(f.output.errors.equals(List.of("Recovery is already running for this incident.")),
+                "A second confirmation while the first command runs is rejected");
+        drain(dockerTasks);
+        drain(incidentTasks);
+        check(f.containers.operations.equals(List.of("restart:db-container"))
+                        && f.records.stored.get(f.incident.getId()).getAttempts().size() == 1,
+                "Only the first confirmation runs and is recorded");
+    }
+
+    private static void targetChangedDuringInspectionRunsNothing() {
+        Fixture f = new Fixture();
+        f.preview();
+        f.containers.onInspect = () -> f.incidents.save(f.resolvedIncident());
+        f.confirm();
+        check(f.output.errors.equals(List.of("The incident is already resolved")),
+                "An incident resolved while Docker was inspected is reported");
+        check(f.containers.operations.isEmpty() && f.records.stored.isEmpty() && f.output.attempts.isEmpty(),
+                "Nothing runs or is recorded once the target is gone");
+
+        Fixture moved = new Fixture();
+        moved.preview();
+        Service relocated = new Service(moved.db.getId(), moved.systemId, moved.db.getName(),
+                MonitoringTarget.docker("new-db"), moved.dbPolicy);
+        moved.containers.onInspect = () -> moved.configuration = ConfigurationSnapshot.available(
+                new MonitoredSystem(moved.systemId, "Shop", "", List.of(moved.api, relocated), List.of(moved.edge)));
+        moved.interactor.executeRecovery(new RecoveryRequest(only(moved.output.previews)));
+        check(moved.output.previews.size() == 2 && moved.output.previews.get(1).getContainerId().equals("new-db"),
+                "A container reassigned while Docker was inspected is previewed again");
+        check(moved.containers.operations.isEmpty() && moved.records.stored.isEmpty()
+                        && moved.output.attempts.isEmpty(), "The old confirmation runs nothing on either container");
+    }
+
+    private static void unsuitableStateAtExecutionShowsManualSteps() {
+        Fixture f = new Fixture();
+        f.preview();
+        f.containers.state = new ContainerState(ContainerState.Status.EXITED, true);
+        f.confirm();
+        ManualRecoveryGuidance guidance = only(f.output.manual);
+        check(guidance.getReason().contains("memory")
+                        && guidance.getNextSteps().equals(List.of("Check the DB container logs")),
+                "A container that became unsuitable after the preview gets the manual steps and the reason");
+        check(f.containers.operations.isEmpty() && f.records.stored.isEmpty() && f.output.attempts.isEmpty(),
+                "No operation runs and no attempt is recorded");
+    }
+
+    private static void missingContainerIdentityShowsManualSteps() {
+        Fixture f = new Fixture();
+        f.containers.reportsIdentity = false;
+        f.preview();
+        check(only(f.output.manual).getReason().equals("Docker did not report a container identity.")
+                && f.output.previews.isEmpty(), "Without a container identity, no operation can be confirmed");
+        check(f.containers.operations.isEmpty(), "Nothing runs");
+    }
+
+    private static void verificationWaitsForTheRunningAttempt() {
+        Fixture f = new Fixture();
+        Queue<Runnable> incidentTasks = new ArrayDeque<>();
+        Queue<Runnable> dockerTasks = new ArrayDeque<>();
+        RecoveryInteractor recovery = f.interactor(f.incidents, f.records, incidentTasks::add, dockerTasks::add);
+        UUID id = f.incident.getId();
+        recovery.previewRecovery(id, f.dbAction().getId());
+        drain(incidentTasks);
+        drain(dockerTasks);
+        drain(incidentTasks);
+        recovery.executeRecovery(new RecoveryRequest(only(f.output.previews)));
+        drain(incidentTasks);
+
+        recovery.verifyResolution(id);
+        recovery.beginManualVerification(id);
+        drain(incidentTasks);
+        String wait = "Wait for the current recovery attempt to finish before verifying recovery.";
+        check(f.output.errors.equals(List.of(wait, wait)) && f.output.verifications.isEmpty(),
+                "Verification is refused while a recovery attempt runs");
+        check(f.records.stored.isEmpty(), "Manual verification does not start a window during an attempt");
+
+        drain(dockerTasks);
+        drain(incidentTasks);
+        drain(dockerTasks);
+        drain(incidentTasks);
+        check(only(f.output.attempts).isSucceeded() && f.output.verifications.size() == 1,
+                "Once the attempt finishes, verification runs");
+    }
+
+    private static void verifyingAResolvedIncidentChangesNothing() {
+        Fixture f = new Fixture();
+        f.confirm();
+        f.incidents.save(f.resolvedIncident());
+        f.interactor.verifyResolution(f.incident.getId());
+        check(f.output.errors.equals(List.of("The incident is already resolved")),
+                "Verifying a resolved incident is reported");
+        check(f.output.verifications.size() == 1 && f.output.resolutions.isEmpty(),
+                "No verification or resolution is presented again");
+    }
+
+    private static void missingSystemIsReported() {
+        Fixture f = new Fixture();
+        f.systemMissing = true;
+        f.preview();
+        check(f.output.errors.equals(List.of("Monitored system was not found")) && f.output.previews.isEmpty(),
+                "A preview without the system's configuration is reported");
+        check(f.containers.inspections == 0, "No container is inspected");
+
+        Fixture verifying = new Fixture();
+        verifying.confirm();
+        verifying.systemMissing = true;
+        verifying.interactor.verifyResolution(verifying.incident.getId());
+        check(verifying.output.errors.equals(List.of("Monitored system was not found"))
+                        && verifying.output.verifications.size() == 1,
+                "Verification without the system's configuration is reported");
+        check(verifying.storedIncident().getStatus() != Incident.Status.RESOLVED, "The incident stays unresolved");
+    }
+
+    /** UC3 reassessed the incident with a clock ahead of UC4's, so resolving now would precede that finding. */
+    private static void rejectedResolutionIsPresented() {
+        Fixture f = new Fixture();
+        f.confirm();
+        Instant window = f.records.stored.get(f.incident.getId()).getVerificationStartedAt().orElseThrow();
+        f.observations.passes(f.db, window, 3);
+        f.observations.passes(f.api, window, 2);
+        f.clock.advance(60);
+        UUID evidence = f.incident.getFailures().get(0).getEvidence().get(0).getId();
+        DiagnosticFinding later = new DiagnosticFinding(UUID.randomUUID(), "fixture", f.api.getId(),
+                f.clock.instant().plusSeconds(600), Optional.of(f.db.getId()), List.of(evidence), List.of(f.edge),
+                "Assessed by a clock ahead of recovery", List.of("Check the DB container logs"));
+        f.incidents.save(f.storedIncident().updateAssessment(Set.of(), List.of(later)));
+
+        f.interactor.verifyResolution(f.incident.getId());
+        check(f.output.errors.equals(List.of("Recovery could not be confirmed: Resolution timestamps are out of order")),
+                "A resolution the incident rejects is presented");
+        check(f.output.resolutions.isEmpty() && f.storedIncident().getStatus() != Incident.Status.RESOLVED,
+                "The incident stays unresolved");
+    }
+
+    private static void completionNeverPrecedesTheStart() {
+        Fixture f = new Fixture();
+        f.preview();
+        f.containers.onInspect = () -> f.clock.advance(-30);
+        f.confirm();
+        RecoveryAttempt attempt = only(f.output.attempts).getAttempt();
+        check(attempt.getOutcome() == RecoveryAttempt.Outcome.SUCCEEDED
+                        && attempt.getStartedAt().equals(START.plusSeconds(100))
+                        && attempt.getCompletedAt().orElseThrow().equals(attempt.getStartedAt()),
+                "A clock that moves backwards records the completion at the start");
+        check(only(f.records.stored.get(f.incident.getId()).getAttempts()).equals(attempt),
+                "The saved attempt is the presented one");
+    }
+
+    private static void resolvedIncidentGetsNoRecommendations() {
+        Fixture f = new Fixture();
+        f.observations.failure = new ObservationStoreException("disk unreadable", null);
+        VerifiedRecoveryRecommendations recommendations = new VerifiedRecoveryRecommendations(
+                f.provider, f.observations, new RecoveryVerifier(), f.clock);
+        check(recommendations.recommend(f.resolvedIncident(), f.configuration).isEmpty(),
+                "A resolved incident gets no recommendations, without reading observations");
+    }
+
     private static void drain(Queue<Runnable> tasks) {
         while (!tasks.isEmpty()) {
             tasks.remove().run();
@@ -607,6 +794,8 @@ public final class RecoveryInteractorChecks {
         final Service api;
         final Dependency edge;
         ConfigurationSnapshot configuration;
+        /** When set, the monitored system's configuration can no longer be found. */
+        boolean systemMissing;
         final RecoveryRecommendationProvider provider = new RecoveryRecommendationProvider();
 
         final FakeIncidents incidents = new FakeIncidents();
@@ -636,7 +825,7 @@ public final class RecoveryInteractorChecks {
 
         RecoveryInteractor interactor(IncidentRepository incidentRepository, RecoveryRecordRepository recordRepository,
                                       Executor incidentWorker, Executor dockerWorker) {
-            ConfigurationReader configurations = systemId -> systemId.equals(this.systemId)
+            ConfigurationReader configurations = systemId -> systemId.equals(this.systemId) && !systemMissing
                     ? Optional.of(configuration) : Optional.empty();
             RecoveryVerifier verifier = new RecoveryVerifier();
             VerifiedRecoveryRecommendations recommendations = new VerifiedRecoveryRecommendations(
@@ -740,13 +929,23 @@ public final class RecoveryInteractorChecks {
         RuntimeException unexpectedFailure;
         int inspections;
         String identity;
+        /** When false, Docker reports the state without a canonical container identity. */
+        boolean reportsIdentity = true;
+        /** When set, runs while the container is inspected, as if the world changed during the Docker call. */
+        Runnable onInspect;
         final List<String> operations = new ArrayList<>();
 
         @Override
         public ContainerState inspect(String containerId) {
             inspections++;
+            if (onInspect != null) {
+                onInspect.run();
+            }
             if (inspectFailure != null) {
                 throw inspectFailure;
+            }
+            if (!reportsIdentity) {
+                return new ContainerState(state.getStatus(), state.isOomKilled());
             }
             return new ContainerState(state.getStatus(), state.isOomKilled(), identity == null ? containerId : identity);
         }

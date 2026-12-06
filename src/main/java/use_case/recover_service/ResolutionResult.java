@@ -9,12 +9,11 @@ import java.util.Objects;
 public final class ResolutionResult {
     private final Incident incident;
     private final List<RecoveryAttempt> attempts;
-    private final VerificationResult verification;
 
     public ResolutionResult(Incident incident, List<RecoveryAttempt> attempts, VerificationResult verification) {
         this.incident = Objects.requireNonNull(incident, "incident");
         this.attempts = List.copyOf(attempts);
-        this.verification = Objects.requireNonNull(verification, "verification");
+        Objects.requireNonNull(verification, "verification");
         if (incident.getStatus() != Incident.Status.RESOLVED || !verification.isSatisfied()) {
             throw new IllegalArgumentException("A resolution requires a resolved incident and satisfied verification");
         }
@@ -22,5 +21,4 @@ public final class ResolutionResult {
 
     public Incident getIncident() { return incident; }
     public List<RecoveryAttempt> getAttempts() { return attempts; }
-    public VerificationResult getVerification() { return verification; }
 }
