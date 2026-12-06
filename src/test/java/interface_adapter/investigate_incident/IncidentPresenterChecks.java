@@ -135,6 +135,16 @@ public final class IncidentPresenterChecks {
                         && state.getRecommendationNote().contains("only after you review and confirm"),
                 "Recommendations are suggestions that need confirmation");
         check(state.getHistory().startsWith("1 earlier finding is kept"), "Superseded findings stay in history");
+        check(state.getTitle().equals("Incident affecting API"), "The title names the failing services");
+        check(state.getRecordedFailures().equals("• API became unhealthy at 2026-01-01 00:00:10 after 1 failing check"),
+                "Recorded failures give each failure's service, time and number of failing checks");
+        // The details builder defaults unset sections to empty, so this check stands in for the compiler.
+        for (String section : List.of(state.getTitle(), state.getStatus(), state.getTimeline(),
+                state.getSuspectedCause(), state.getRecordedFailures(), state.getEvidence(),
+                state.getPotentialImpact(), state.getNextSteps(), state.getRecommendationNote(),
+                state.getHistory())) {
+            check(!section.isBlank(), "The presenter fills every details section");
+        }
     }
 
     private void explainsUnreadableMonitoringHistory() {

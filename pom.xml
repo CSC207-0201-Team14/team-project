@@ -48,7 +48,8 @@
                 <configuration>
                     <configLocation>config/checkstyle/checkstyle.xml</configLocation>
                     <includeTestSourceDirectory>true</includeTestSourceDirectory>
-                    <consoleOutput>true</consoleOutput>
+                    <!-- The plugin already logs each violation once; console output would print a second copy. -->
+                    <consoleOutput>false</consoleOutput>
                     <violationSeverity>warning</violationSeverity>
                     <failOnViolation>false</failOnViolation>
                     <linkXRef>false</linkXRef>

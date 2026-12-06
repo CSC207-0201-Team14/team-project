@@ -1,6 +1,5 @@
 package use_case.investigate_incident;
 
-import data_access.InMemoryIncidentRepository;
 import entity.Dependency;
 import entity.DiagnosticFinding;
 import entity.FailureEvent;
