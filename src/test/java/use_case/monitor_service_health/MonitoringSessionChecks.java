@@ -17,6 +17,7 @@ public final class MonitoringSessionChecks {
     public static void main(String[] args) {
         checksSingleSessionLifecycle();
         startsBatchAndKeepsGoingAfterARejection();
+        retriesAfterSingleStartIsRejected();
         System.out.println("MonitoringSessionChecks passed");
     }
 
@@ -93,6 +94,38 @@ public final class MonitoringSessionChecks {
 
         session.stopMonitoring(service.getId());
         session.stopAll();
+    }
+
+    private static void retriesAfterSingleStartIsRejected() {
+        Service service = testService();
+        AtomicInteger attempts = new AtomicInteger();
+        List<Runnable> callbacks = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        MonitoringScheduler scheduler = (check, interval) -> {
+            callbacks.add(check);
+            if (callbacks.size() == 1) {
+                throw new IllegalStateException("Scheduler rejected the request");
+            }
+            return () -> { };
+        };
+        MonitoringSessionInteractor session = new MonitoringSessionInteractor(
+                ignored -> attempts.incrementAndGet(), scheduler, sessionOutput(errors));
+        session.startMonitoring(service);
+        require(!session.isMonitoring(service.getId()), "A rejected start must not register an active session");
+        require(errors.equals(List.of("Could not start monitoring: Scheduler rejected the request")),
+                "A single-service scheduling failure must be reported exactly once");
+        callbacks.get(0).run();
+        require(attempts.get() == 0, "A callback retained by a rejecting scheduler must be inactive");
+        session.startMonitoring(service);
+        require(session.isMonitoring(service.getId()) && callbacks.size() == 2,
+                "The rejected service can be started again without a duplicate session");
+        callbacks.get(0).run();
+        callbacks.get(1).run();
+        require(attempts.get() == 1, "Only the successfully retried session may perform a check");
+        require(errors.size() == 1, "A successful retry must not report a second error");
+        session.stopAll();
+        callbacks.get(1).run();
+        require(attempts.get() == 1, "Stopping the retried session disables its callback");
     }
 
     private static Service testService() {
