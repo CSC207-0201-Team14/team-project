@@ -24,7 +24,47 @@ public final class FailureDeliveryChecks {
         checksRetryAndConfirmation(true);
         checksHistoryReadFailure(false);
         checksHistoryReadFailure(true);
+        doesNotDuplicateReplayedEvents(false);
+        doesNotDuplicateReplayedEvents(true);
         System.out.println("FailureDeliveryChecks passed");
+    }
+
+    private static void doesNotDuplicateReplayedEvents(boolean acknowledge) {
+        Service service = testService();
+        TestObservationStore store = new TestObservationStore();
+        Instant start = Instant.parse("2026-11-19T12:00:00Z");
+        for (int second = 10; second <= 11; second++) {
+            store.save(new HealthCheckResult(UUID.randomUUID(), service.getId(), start.plusSeconds(second),
+                    HealthCheckResult.Outcome.FAIL, OptionalLong.empty(), "Recorded failure"));
+        }
+        AtomicInteger checkNumber = new AtomicInteger();
+        HealthChecker checker = requested -> new HealthCheckResult(UUID.randomUUID(), requested.getId(),
+                start.plusSeconds(checkNumber.getAndIncrement()), HealthCheckResult.Outcome.PASS,
+                OptionalLong.empty(), "Clock moved backwards");
+        List<FailureEvent> deliveries = new ArrayList<>();
+        List<String> errors = new ArrayList<>();
+        List<ServiceHealth> health = new ArrayList<>();
+        MonitoringInteractor interactor = new MonitoringInteractor(checker, store, recordingOutput(errors, health),
+                event -> {
+                    deliveries.add(event);
+                    return acknowledge;
+                });
+        interactor.checkOnce(service);
+        require(deliveries.size() == 1, "The first replay must deliver the recorded threshold crossing");
+        interactor.checkOnce(service);
+        require(deliveries.size() == (acknowledge ? 1 : 2),
+                "A repeated crossing is skipped when confirmed or retried only once when pending");
+        if (!acknowledge) {
+            require(deliveries.get(0) == deliveries.get(1),
+                    "Replaying history must not replace the pending event with a second event object");
+        }
+        require(deliveries.get(0).getTimestamp().equals(start.plusSeconds(11)),
+                "Late writes must preserve the original threshold-crossing timestamp");
+        require(deliveries.get(0).getEvidence().size() == 2,
+                "The event keeps its original failed observations despite older passing writes");
+        require(errors.isEmpty() && health.size() == 2
+                        && health.get(1).getStatus() == HealthStatus.UNHEALTHY,
+                "Both replays publish the final historical health without an error");
     }
 
     private static void checksRetryAndConfirmation(

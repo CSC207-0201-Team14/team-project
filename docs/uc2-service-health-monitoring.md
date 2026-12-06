@@ -494,9 +494,10 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | Check program | Focus |
 | --- | --- |
 | `MonitoringInteractorChecks` | Save-before-presentation and storage errors. |
-| `FailureDeliveryChecks` | Pending retry, stable identity, confirmation and missed crossings after history-read failures. |
-| `HealthStateEvaluatorChecks` | Failure/recovery thresholds, monitoring errors and historical event counts. |
-| `MonitoringSessionChecks` | Duplicate starts, partial batch failures, scheduled check failures, cancellation and restart. |
+| `FailureDeliveryChecks` | Pending retry, stable identity, confirmation, duplicate suppression during history replay and missed crossings after history-read failures. |
+| `HealthStateEvaluatorChecks` | Failure/recovery thresholds, monitoring errors, historical event counts, invalid histories and rejected appends that preserve the checkpoint. |
+| `MonitoringSessionChecks` | Duplicate starts, partial batch failures, single-start rejection and retry, scheduled check failures, cancellation and restart. |
+| `MonitoringValueChecks` | Evaluation event consistency, immutable result snapshots, negative batch counts and inclusive/invalid history ranges. |
 | `HttpHealthCheckerChecks` | Local HTTP success/failure, timeout and fixed-clock timestamps. |
 | `ObservationStoreChecks`, `ObservationLookupChecks` | In-memory history and scoped lookup contracts. |
 | `JsonObservationStoreChecks` | Restart round-trips, ordering, scoped snapshots, corruption, identity conflicts and concurrent access. |
@@ -509,6 +510,36 @@ Checks follow the repository's executable-`main` convention; compilation alone d
 | `HttpMonitoringWiringChecks` | Real local HTTP to UC3/JSON, cross-restart history and evidence, and shutdown during a check. |
 | `DockerHealthCheckerChecks` | Fake inspector outcome mapping, injected time/timeout and target routing. |
 | `DockerEngineInspectorChecks` | Real transport against a local simulated Engine API, including encoded targets, denied access, malformed data and timeout. |
+
+### Reproduce UC2 use-case coverage
+
+On Windows PowerShell 5.1 or later, run from the repository root:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check-uc2-coverage.ps1
+```
+
+The script compiles the project, copies dependencies, and runs nine executable checks with JaCoCo
+0.8.13. Its first run downloads the agent and report CLI from Maven Central into `target/coverage-tools`.
+It generates HTML and XML reports under `target/coverage/uc2`; these files are build outputs, not
+committed dependencies. `-SkipBuild` is available when the current source has already been compiled.
+The report includes production classes in `use_case.monitor_service_health` and the `FailureEvent`
+entity owned by UC2. Their line totals are printed separately; test classes, adapters and other use
+cases are not included. This is a coverage report, not a replacement for Checkstyle.
+
+The added checks raise raw line coverage from 236/248 (95.16%, measured with the prior full check run)
+to 243/245 (99.18%) with the nine checks above. The unused two-argument `HealthEvaluation` constructor
+was removed as requested in [issue #36](https://github.com/CSC207-0201-Team14/team-project/issues/36),
+reducing the denominator by three lines. `FailureEvent` covers 18/18 lines. There are no coverage
+exclusions. The two remaining
+missed lines are the `IllegalStateException` in `HealthStateEvaluator.Accumulator`'s `default` branch.
+All currently valid `HealthCheckResult.Outcome` values have explicit cases. Null outcomes are rejected
+by the entity, so this guard only handles a future enum value. It remains in production; the checks do
+not fabricate enum values, remove defensive code or claim raw 100% coverage. This limitation must be
+reported when comparing the result with the course's 100% line-coverage target. Issue #36 explicitly
+accepts this guard as an exception: every other UC2 use-case line is covered.
+
+### Run individual checks
 
 Use the complete package name when running a check, for example:
 
