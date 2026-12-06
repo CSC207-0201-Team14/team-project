@@ -44,14 +44,12 @@ public final class SerializedIncidentInputBoundary implements IncidentInputBound
             Thread.currentThread().interrupt();
             return FailureProcessingResult.RETRYABLE;
         } catch (ExecutionException failed) {
+            // processFailure declares no checked exceptions, so the delegate can only have thrown these two kinds.
             Throwable cause = failed.getCause();
-            if (cause instanceof RuntimeException) {
-                throw (RuntimeException) cause;
-            }
             if (cause instanceof Error) {
                 throw (Error) cause;
             }
-            throw new IllegalStateException(cause);
+            throw (RuntimeException) cause;
         }
     }
 

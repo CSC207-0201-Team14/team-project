@@ -61,8 +61,8 @@ public final class DiagnosticSnapshot {
 
     /**
      * The first failed check of the service's current failure: the earliest failure in the evidence window after
-     * its latest passing check. Monitoring errors neither start nor end the failure. Empty unless the service is
-     * currently failing ({@link #currentFailure}).
+     * its latest passing check. Monitoring errors neither start nor end the failure. Present exactly when the
+     * service is currently failing ({@link #currentFailure}): the current failure itself follows the latest pass.
      */
     public Optional<HealthCheckResult> failureOnset(UUID serviceId) {
         if (currentFailure(serviceId).isEmpty()) {
