@@ -29,7 +29,7 @@ For supported services, users can confirm recovery actions and verify that the a
 
 ### User Story 1
 
-As a developer, I want to register my services and their dependencies, so that I can centralize configuration and visuzlize dependencies.
+As a developer, I want to register my services and their dependencies, so that I can centralize configuration and visualize dependencies.
 
 ### User Story 2
 
@@ -64,7 +64,7 @@ As a developer, I want to perform a supported recovery action and verify its res
 3. The developer defines dependencies, such as Order Service depending on Order Database.
 4. The developer submits the configuration.
 5. Sentinel validates and saves the configuration.
-6. Sentinel displays the services and dependencies in the System Map.
+6. Sentinel displays the saved services and dependencies in **Configure**.
 
 **Extensions:**
 
@@ -89,7 +89,7 @@ As a developer, I want to perform a supported recovery action and verify its res
 1. Sentinel starts periodic health checks for the system's registered services.
 2. Sentinel checks each service using its configured monitoring method.
 3. Sentinel records the check results and updates each service's health status.
-4. The developer opens the Overview to view current service health.
+4. The developer opens **Monitor** to view current service health.
 5. The developer selects a service.
 6. Sentinel displays its recent checks, response times where available, and failure messages.
 7. Sentinel repeats checks at the configured interval while monitoring remains active.
@@ -110,7 +110,7 @@ As a developer, I want to perform a supported recovery action and verify its res
 
 **Preconditions:** Monitoring has detected a failure that satisfies an incident rule, and Sentinel has created or updated an incident using recent observations and service dependencies.
 
-**Trigger:** The developer opens an incident from the Overview or incident list.
+**Trigger:** The developer selects an incident in **Incidents & Recovery**.
 
 **Main success scenario:**
 
@@ -471,7 +471,7 @@ All four ViewModels use Java's `PropertyChangeSupport` with named events and the
 `addPropertyChangeListener` and `removePropertyChangeListener` methods. The Swing panels subscribe
 to those events, which is how Sentinel applies the Observer pattern. Configure, Monitor, and
 Incidents allow presenters to publish through a test executor while the desktop uses the Swing
-event thread. Recovery publishes its completed request through the controller's UI executor.
+event thread. Recovery's presenter publishes each completed request on the EDT through its injected UI executor.
 
 ---
 

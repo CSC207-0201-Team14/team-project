@@ -60,14 +60,14 @@ Go back to the repository root (`cd ..`) and start Sentinel with
 
 1. **UC1, Configure:** select **Store demo** to see the three services and the `Orders API → Inventory`
    dependency.
-2. **UC2, Monitor:** choose **Store demo**, then select each service and press **Start**. All three report
-   healthy checks.
+2. **UC2, Monitor:** choose **Store demo** and press **Start all** to monitor all three services. Use **Start**
+   to monitor just the selected service. All three report healthy checks.
 3. **Inject a fault** into inventory with one of the commands below. Inventory and orders fail; notices stays
    healthy.
 4. **UC3, Incidents & Recovery:** choose **Store demo** and open the new incident. It records the inventory and
    orders failures, names inventory as the suspected cause of the orders failure, and leaves notices out.
 5. **UC4:** in the incident's **Recovery** panel, press **Preview**, then **Confirm operation** and accept the
-   dialog. Wait a few seconds and press **Verify recovery** until the incident is resolved.
+   dialog. Wait for fresh checks, then press **Check recovery progress** until the incident is resolved.
 
 | Fault (from `demo-system/`) | What Docker reports | Operation UC4 offers |
 |---|---|---|

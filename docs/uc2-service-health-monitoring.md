@@ -546,9 +546,13 @@ java -cp "target/classes;target/test-classes;target/dependency/*" data_access.do
 java -cp "target/classes;target/test-classes;target/dependency/*" data_access.docker.DockerEngineInspectorChecks
 ```
 
-The full cross-use-case regression run passed 31 check programs, counting the 11 programs invoked by
-`InvestigateIncidentCheckSuite`. Fake/simulated tests do not prove a real daemon is reachable, so the
-following manual flows were also verified:
+At an earlier integration milestone, the cross-use-case regression run passed 31 check programs, counting
+the 11 programs then invoked by `InvestigateIncidentCheckSuite`. Use `java scripts/Coverage.java` for the
+current full automated run and the README's [coverage section](../README.md#test-coverage) for its results.
+The runner uses headless mode, so the display-only `SentinelWindowLayoutChecks` returns without running
+its layout assertions; run that program separately on the presentation computer with a display.
+Fake/simulated tests do not prove a real daemon is reachable. The following manual flows were also
+verified at that earlier milestone:
 
 - Configure an HTTP target, observe connection failure as UNKNOWN, then HTTP 200 as PASS and HTTP 503
   as FAIL. Threshold failures create an incident with the original observations; fresh passes restore health.
